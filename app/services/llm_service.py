@@ -195,6 +195,79 @@ SR_TYPES: dict[str, str] = {
     "43711": "Windows Server Operations (BAU & Health Checks)",
 }
 
+# Ordered keyword rules for SR type detection: (patterns, type_id)
+# More specific rules come first; first match wins.
+_SR_TYPE_RULES: list[tuple[list[str], str]] = [
+    (["password reset", "reset password", "reset.*password", "forgot password",
+      "unlock account", "unblock.*account", "account.*unlock", "locked out",
+      "cannot.*login", "can't.*login", "unable.*login", "login.*fail"],         "43730"),
+    (["privileged access", r"\bpam\b", "domain.*account", "ad.*account",
+      "active directory", r"\bad access\b", "group policy", r"\bldap\b",
+      "domain password", "domain user", "windows.*access", "ad.*user"],         "43715"),
+    (["new.*mailbox", "mailbox.*setup", "smtp.*config", "email.*config",
+      "mail.*setup", "create.*mailbox", "mailbox.*creat"],                       "43727"),
+    (["email.*whitelist", "whitelist.*email", "email.*moderat",
+      "spam.*whitelist", "mail.*whitelist"],                                      "43734"),
+    (["antivirus", r"\bedr\b", r"\bdefender\b", "malware", r"\bvirus\b",
+      "endpoint.*protect"],                                                       "43731"),
+    ([r"\bvpn\b", "remote desktop", r"\brdp\b", r"\bvdi\b", "remote access",
+      "citrix", "anyconnect"],                                                    "43714"),
+    (["patch", "patching", "windows update", "os update", "security.*update",
+      "kb\\d{6,}"],                                                               "43712"),
+    (["backup.*fail", "restore.*fail", "backup.*restor", "restor.*backup",
+      r"\bbackup\b", r"\brestore\b"],                                             "38125"),
+    (["software install", "install.*software", "install.*application",
+      "deploy.*application", "install.*tool", "application.*install"],           "43732"),
+    ([r"\bdns\b", "dns.*record", "dns.*resolut", "name.*resolut",
+      "dns.*provision"],                                                           "43725"),
+    (["monitoring", r"\bsiem\b", "observability", "alert.*config",
+      "log.*monitor"],                                                             "43474"),
+    (["soc.*notif", "soc.*alert", "security.*incident", "soc.*response"],        "43729"),
+    (["security.*vulnerab", "vulnerab.*remediati", "cve-", "pen.*test"],         "43716"),
+    (["server.*health", r"\bbau\b", "health.*check", "windows.*server.*ops",
+      "server.*ops"],                                                              "43711"),
+    (["user.*access.*review", "access.*review", "access.*audit"],                "43705"),
+    ([r"\bunix\b", r"\blinux\b", "unix.*health", "unix.*bau"],                   "44400"),
+    (["database.*backup", "db.*backup", "goldengate"],                            "43710"),
+    (["oracle.*cloud", "oracle.*admin"],                                          "43702"),
+    (["middleware.*bau", "middleware.*support", "middleware.*patch",
+      "jboss", "weblogic", "websphere"],                                          "43876"),
+    (["integration.*connect", "api.*connect", "mq.*connect"],                    "43721"),
+    (["helpdesk", "it.*support", "general.*request"],                            "38124"),
+]
+
+
+def _detect_sr_type(summary: str) -> tuple[str, str] | tuple[None, None]:
+    """Python keyword matching for SR type — runs before LLM to guarantee accuracy."""
+    import re
+    s = summary.lower()
+    for patterns, type_id in _SR_TYPE_RULES:
+        for pat in patterns:
+            if re.search(pat, s):
+                return type_id, SR_TYPES.get(type_id, "")
+    return None, None
+
+
+def _detect_subsidiary(summary: str) -> tuple[str, str] | tuple[None, None]:
+    """Extract subsidiary from email domain or explicit company name in the summary."""
+    import re
+    # Step 1: email domain keyword
+    m = re.search(r"@([\w.-]+)", summary, re.IGNORECASE)
+    if m:
+        domain = m.group(1).lower()
+        keyword = domain.split(".")[0]  # "noqodi" from "noqodi.com"
+        for sid, sname in SUBSIDIARIES.items():
+            if keyword in sname.lower():
+                return sid, sname
+    # Step 2: company name mentioned anywhere in summary
+    for sid, sname in SUBSIDIARIES.items():
+        # Match on significant words (len > 3) from subsidiary name
+        words = [w for w in re.split(r"\W+", sname.lower()) if len(w) > 3]
+        for word in words:
+            if re.search(r"\b" + re.escape(word) + r"\b", summary.lower()):
+                return sid, sname
+    return None, None
+
 
 async def generate_jira_draft(summary: str) -> AsyncIterator[str]:
     """
@@ -210,56 +283,48 @@ async def generate_jira_draft(summary: str) -> AsyncIterator[str]:
     import app.config as _cfg
     org_name = await _cfg.get("org.name", "Your Organisation")
 
+    # ── Python-side detection (guaranteed, overrides LLM) ─────────────────────
+    detected_sub_id,  detected_sub_name  = _detect_subsidiary(summary)
+    detected_sr_id,   detected_sr_name   = _detect_sr_type(summary)
+
+    # Build confirmed-fields note for the prompt so the LLM doesn't waste tokens
+    confirmed: list[str] = []
+    if detected_sub_id:
+        confirmed.append(f'- subsidiary_id is CONFIRMED: "{detected_sub_id}" ({detected_sub_name})')
+    if detected_sr_id:
+        confirmed.append(f'- sr_type_id is CONFIRMED: "{detected_sr_id}" ({detected_sr_name})')
+    confirmed_block = ("\n\nALREADY DETERMINED (do not change these):\n" + "\n".join(confirmed)) if confirmed else ""
+
     system = f"""You are a senior IT Service Management engineer at {org_name}.
-Your job is to turn a brief issue summary into a Jira Service Request draft.
-
-SUBSIDIARY OPTIONS (id → name):
-{_json.dumps(SUBSIDIARIES, indent=2)}
-
-SR TYPE OPTIONS (id → name):
-{_json.dumps(SR_TYPES, indent=2)}
-
-SUBSIDIARY DETECTION RULES (apply in order, stop at first match):
-1. If the summary contains an email address, extract its domain (e.g. "@noqodi.com" → "noqodi", "@zajel.ae" → "zajel"). Match the domain keyword against subsidiary names (case-insensitive substring).
-2. If the summary explicitly names a company or brand, match that name against subsidiary names.
-3. If no match from steps 1–2, default to "43502" (emaratech Group).
-
-SR TYPE DETECTION RULES — read the summary carefully and pick the single best match:
-- password reset / unlock account / locked out → "43730" (Password Reset & Unblock Access)
-- AD access, group policy, privileged access, PAM, domain account → "43715" (Windows / AD Access & Privileged Access)
-- VPN, remote desktop, VDI → "43714" (VDI / Remote Access Support)
-- new mailbox, email, SMTP → "43727" (New Mailbox / SMTP Configuration)
-- antivirus, EDR, defender → "43731" (EDR & Antivirus Tuning & Support)
-- patch, patching, windows update → "43712" or "43713" (Patching & Maintenance Prod/Non-Prod)
-- backup, restore → "38125" (Back-up & Restore)
-- software install, deploy application → "43732" (Software Installation)
-- DNS → "43725" (DNS Provisioning)
-- monitoring, alert → "43474" (Monitoring & Observability)
-- server health, BAU, windows server → "43711" (Windows Server Operations)
-- helpdesk, general request → "38124" (IT Helpdesk)
-- When in doubt pick the most specific match over a general one.
+Your job is to turn a brief issue summary into a Jira Service Request draft.{confirmed_block}
 
 DESCRIPTION RULES:
 - Write 2–3 sentences maximum. Plain, direct, no filler.
 - Sentence 1: what is needed and for whom (include the user/email if given).
 - Sentence 2: the specific action required (what the engineer must do).
 - Sentence 3 (optional): any relevant context (system, environment, urgency) only if genuinely useful.
-- Do NOT pad with impact statements, operational background, or authentication error explanations unless the engineer truly needs that context.
+- Do NOT pad with impact statements, operational background, or authentication error explanations.
 - Target: 40–70 words total.
 
-EFFORT HOURS: realistic estimate for the work, e.g. password reset = 0.25, server patching = 2.0.
+SUMMARY: concise ticket title, max 80 chars, action-verb style.
 
-RESOLUTION NOTES: 3–5 concise bullet points describing what an engineer would do to close this ticket.
-Write in past tense, specific, natural. Example: "Reset password via Active Directory Users and Computers, confirmed user can log in successfully."
+EFFORT HOURS: realistic estimate, e.g. password reset = 0.25, patching = 2.0, new user setup = 0.5.
+
+RESOLUTION NOTES: 3–5 bullet points (past tense, specific) describing what an engineer would do to close this.
+Example: "Reset password via Active Directory Users and Computers, confirmed user can log in successfully."
+
+If subsidiary or sr_type are not already determined above, pick from:
+SUBSIDIARIES: {_json.dumps(SUBSIDIARIES)}
+SR TYPES: {_json.dumps(SR_TYPES)}
 
 Respond ONLY with valid JSON — no markdown fences, no explanation:
 {{
-  "summary": "<concise ticket title, max 80 chars, action-verb style>",
-  "subsidiary_id": "<numeric string ID from subsidiaries>",
+  "summary": "<concise ticket title>",
+  "subsidiary_id": "<numeric string ID>",
   "subsidiary_name": "<matching name>",
-  "sr_type_id": "<numeric string ID from SR types>",
+  "sr_type_id": "<numeric string ID>",
   "sr_type_name": "<matching name>",
-  "description": "<2–3 sentence description, 40–70 words>",
+  "description": "<2–3 sentence description>",
   "effort_hours": <number>,
   "resolution_notes": ["<note 1>", "<note 2>", "<note 3>"]
 }}"""
@@ -276,12 +341,19 @@ Respond ONLY with valid JSON — no markdown fences, no explanation:
             draft = _json.loads(full_text[start:end])
         else:
             raise ValueError("LLM did not return valid JSON")
-        # Ensure resolution_notes is a list
         if "resolution_notes" not in draft or not isinstance(draft["resolution_notes"], list):
             draft["resolution_notes"] = []
     except Exception as e:
         yield _json.dumps({"stage": "error", "data": {"message": str(e)}}) + "\n"
         return
+
+    # ── Override with Python-detected values (always wins over LLM guess) ─────
+    if detected_sub_id:
+        draft["subsidiary_id"]   = detected_sub_id
+        draft["subsidiary_name"] = detected_sub_name
+    if detected_sr_id:
+        draft["sr_type_id"]   = detected_sr_id
+        draft["sr_type_name"] = detected_sr_name
 
     yield _json.dumps({"stage": "draft_ready", "data": draft}) + "\n"
 
