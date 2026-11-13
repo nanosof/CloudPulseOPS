@@ -138,22 +138,61 @@ Analyze this Windows infrastructure capacity issue and provide structured remedi
 # Replace these with the option IDs from your Jira instance
 # (Admin → Custom fields → find the subsidiary field → view options).
 SUBSIDIARIES: dict[str, str] = {
-    # "10001": "Head Office",
-    # "10002": "Regional Office",
-    # "10003": "Others",
+    "43502": "emaratech Group",
+    "43503": "emaratech G",
+    "43504": "emaratech Solutions",
+    "43505": "noqodi",
+    "43506": "Cybranytech",
+    "43507": "Emirates Real Estate Solutions",
+    "43508": "emaratech Egypt",
+    "43509": "Zajel",
 }
 
-# Jira SR type option IDs — replace with option IDs from your Jira instance.
-# These map to the SR type custom field on your service request issue type.
 SR_TYPES: dict[str, str] = {
-    # Common types for infrastructure teams — add your own IDs from Jira:
-    # "10100": "IT Helpdesk",
-    # "10101": "Back-up & Restore",
-    # "10102": "Windows Server Operations",
-    # "10103": "Patching & Maintenance",
-    # "10104": "Security Vulnerability Remediation",
-    # "10105": "On Call Production Alert & Response",
-    # "10106": "Monitoring & Observability",
+    "43720": "Application Deployment & Configuration - Lower environment",
+    "38125": "Back-up & Restore",
+    "43475": "Centralized Log Management",
+    "43725": "DNS Provisioning",
+    "43722": "DR / PROD Connectivity & Failover Support",
+    "38126": "Dashboards & Reporting",
+    "43703": "Database Audit (PCI DSS / PWC / FAA)",
+    "43700": "Database BAU & Health check - Non-Prod",
+    "43699": "Database BAU & Health check - Prod",
+    "43710": "Database Backup and Restoration",
+    "43698": "Database Patching - Non-Prod",
+    "43697": "Database Patching - Prod",
+    "43731": "EDR & Antivirus Tuning & Support",
+    "43734": "Email Whitelisting & Moderation",
+    "43723": "Environment Provisioning & Maintenance",
+    "43707": "GDRFA project support: Data-Lake/Internal/Others",
+    "43701": "Goldengate Administration",
+    "38124": "IT Helpdesk",
+    "43721": "Integration Connectivity & Access",
+    "43880": "Middleware - Automation",
+    "43876": "Middleware - BAU Support - Prod",
+    "43875": "Middleware - Patching/upgrade/migration - Non-prod",
+    "43874": "Middleware - Patching/upgrade/migration - Prod",
+    "43881": "Middleware - Performance tuning",
+    "43879": "Middleware - Application Onboarding",
+    "43877": "Middleware - BAU Support - Non-Prod",
+    "43474": "Monitoring & Observability",
+    "43727": "New Mailbox / SMTP Configuration",
+    "43718": "On Call Production Alert & Response",
+    "43702": "Oracle Cloud Administration",
+    "43730": "Password Reset & Unblock Access",
+    "43713": "Patching & Maintenance - Non-Prod",
+    "43712": "Patching & Maintenance - Prod",
+    "43724": "Performance Testing Support",
+    "43729": "SOC Notification & Response",
+    "43716": "Security Vulnerability Remediation",
+    "43732": "Software Installation",
+    "44400": "Unix - BAU & Health Check",
+    "43705": "User Access Reviews",
+    "43714": "VDI / Remote Access Support",
+    "43704": "Vendor Engagement / Meetings",
+    "43728": "Vendor Discussion",
+    "43715": "Windows / AD Access & Privileged Access (PAM)",
+    "43711": "Windows Server Operations (BAU & Health Checks)",
 }
 
 
@@ -172,42 +211,57 @@ async def generate_jira_draft(summary: str) -> AsyncIterator[str]:
     org_name = await _cfg.get("org.name", "Your Organisation")
 
     system = f"""You are a senior IT Service Management engineer at {org_name}.
-Your job is to turn a brief issue summary into a complete, professional Jira Service Request.
+Your job is to turn a brief issue summary into a Jira Service Request draft.
 
-SUBSIDIARY OPTIONS — pick the most relevant numeric ID:
+SUBSIDIARY OPTIONS (id → name):
 {_json.dumps(SUBSIDIARIES, indent=2)}
 
-SR TYPE OPTIONS — pick the numeric ID that best matches the work:
+SR TYPE OPTIONS (id → name):
 {_json.dumps(SR_TYPES, indent=2)}
 
-RULES:
-- Pick the subsidiary that best matches the context, or the first one listed as the default.
-- For Windows server / infrastructure work choose the most relevant SR type first.
-- Write the description as a fluent, professional engineer would write it — NOT bullet points, NOT robotic.
-- Description structure (flowing paragraphs, no headers):
-    1. What is happening / what was observed.
-    2. Business or operational impact.
-    3. Environment details (servers, systems, users affected).
-    4. Any investigation or steps already taken.
-    5. What outcome is expected from this ticket.
-- Keep the description concise but complete — typically 150–250 words.
-- Effort hours: realistic estimate for the sr_type chosen.
-- resolution_notes: 4 to 6 concise, humanized bullet points describing what was done to resolve this issue.
-  Write them as an engineer documenting their actual work — specific, natural, past tense.
-  Examples: "Cleared disk space by removing stale IIS logs older than 30 days from C:\\inetpub\\logs",
-  "Restarted the SQL Server Agent service after confirming no active jobs were running".
-  Each note should be 1–2 sentences, standalone, and read like real fieldwork notes.
+SUBSIDIARY DETECTION RULES (apply in order, stop at first match):
+1. If the summary contains an email address, extract its domain (e.g. "@noqodi.com" → "noqodi", "@zajel.ae" → "zajel"). Match the domain keyword against subsidiary names (case-insensitive substring).
+2. If the summary explicitly names a company or brand, match that name against subsidiary names.
+3. If no match from steps 1–2, default to "43502" (emaratech Group).
+
+SR TYPE DETECTION RULES — read the summary carefully and pick the single best match:
+- password reset / unlock account / locked out → "43730" (Password Reset & Unblock Access)
+- AD access, group policy, privileged access, PAM, domain account → "43715" (Windows / AD Access & Privileged Access)
+- VPN, remote desktop, VDI → "43714" (VDI / Remote Access Support)
+- new mailbox, email, SMTP → "43727" (New Mailbox / SMTP Configuration)
+- antivirus, EDR, defender → "43731" (EDR & Antivirus Tuning & Support)
+- patch, patching, windows update → "43712" or "43713" (Patching & Maintenance Prod/Non-Prod)
+- backup, restore → "38125" (Back-up & Restore)
+- software install, deploy application → "43732" (Software Installation)
+- DNS → "43725" (DNS Provisioning)
+- monitoring, alert → "43474" (Monitoring & Observability)
+- server health, BAU, windows server → "43711" (Windows Server Operations)
+- helpdesk, general request → "38124" (IT Helpdesk)
+- When in doubt pick the most specific match over a general one.
+
+DESCRIPTION RULES:
+- Write 2–3 sentences maximum. Plain, direct, no filler.
+- Sentence 1: what is needed and for whom (include the user/email if given).
+- Sentence 2: the specific action required (what the engineer must do).
+- Sentence 3 (optional): any relevant context (system, environment, urgency) only if genuinely useful.
+- Do NOT pad with impact statements, operational background, or authentication error explanations unless the engineer truly needs that context.
+- Target: 40–70 words total.
+
+EFFORT HOURS: realistic estimate for the work, e.g. password reset = 0.25, server patching = 2.0.
+
+RESOLUTION NOTES: 3–5 concise bullet points describing what an engineer would do to close this ticket.
+Write in past tense, specific, natural. Example: "Reset password via Active Directory Users and Computers, confirmed user can log in successfully."
 
 Respond ONLY with valid JSON — no markdown fences, no explanation:
 {{
-  "summary": "<concise ticket title, max 80 chars, action-verb style e.g. 'Upgrade SCCM to version 2509 on primary site server'>",
+  "summary": "<concise ticket title, max 80 chars, action-verb style>",
   "subsidiary_id": "<numeric string ID from subsidiaries>",
   "subsidiary_name": "<matching name>",
   "sr_type_id": "<numeric string ID from SR types>",
   "sr_type_name": "<matching name>",
-  "description": "<professional multi-paragraph description>",
+  "description": "<2–3 sentence description, 40–70 words>",
   "effort_hours": <number>,
-  "resolution_notes": ["<note 1>", "<note 2>", "<note 3>", "<note 4>", "<note 5>"]
+  "resolution_notes": ["<note 1>", "<note 2>", "<note 3>"]
 }}"""
 
     yield _json.dumps({"stage": "classifying", "data": {"message": "Analysing issue and selecting SR type…"}}) + "\n"
