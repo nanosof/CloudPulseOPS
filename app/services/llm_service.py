@@ -298,31 +298,41 @@ async def generate_jira_draft(summary: str) -> AsyncIterator[str]:
     system = f"""You are a senior IT Service Management engineer at {org_name}.
 Your job is to turn a brief issue summary into a Jira Service Request draft.{confirmed_block}
 
-COMPLEXITY CLASSIFICATION — first, classify the issue, then apply the matching rules below:
+STEP 1 — ASSESS COMPLEXITY:
+Before writing anything, judge the issue on these four factors:
+  a) Investigation depth needed: is the cause obvious or does it require analysis?
+  b) Number of systems/users affected: one person vs. a service vs. infrastructure-wide?
+  c) Risk and business impact: cosmetic inconvenience vs. productivity loss vs. service outage?
+  d) Engineering effort: a single action vs. multi-step troubleshooting vs. change + rollback plan?
 
-SIMPLE issues (password reset, account unlock, new mailbox, software install, printer setup, basic user access):
-- Description: 2–3 sentences, 30–50 words. What is needed, for whom, and the specific action.
-- Resolution Notes: 2–3 bullet points (past tense, specific steps taken).
+Based on those factors, rate it LOW / MEDIUM / HIGH. Do not rely on issue category names — reason from the actual impact and effort the specific issue involves.
+
+STEP 2 — APPLY DEPTH RULES:
+
+LOW complexity (clear cause, single user/system, quick single-step fix, negligible business impact):
+- Description: 2–3 sentences, ~40 words. What is needed, for whom, specific action required.
+- Resolution Notes: 2–3 bullet points (past tense). Key action taken and confirmation of success.
 - Effort: 0.25–0.5 h
 
-MODERATE issues (CPU/memory/disk alerts, server health checks, patching, backup jobs, DNS, VPN, antivirus, certificate renewal, monitoring config, service restarts):
-- Description: 3–5 sentences, 60–100 words. Include affected system(s), observed symptom/metric, impact, and action required.
-- Resolution Notes: 4–5 bullet points covering investigation, root cause, fix applied, verification, and any follow-up.
+MEDIUM complexity (requires investigation or multiple steps, impacts a team or service, moderate risk, some coordination needed):
+- Description: 3–5 sentences, ~80 words. Affected system(s), observed symptom/metric, scope of impact, action required.
+- Resolution Notes: 4–5 bullet points. Investigation, root cause, fix applied, validation, any follow-up.
 - Effort: 1–3 h
 
-COMPLEX issues (deep troubleshooting, application outages, memory leaks, replication failures, security incidents, DR/failover, middleware issues, integration failures, database corruption, performance degradation, SOC incidents, multi-system investigations):
-- Description: 5–7 sentences, 120–200 words. Cover affected systems and users, observed symptoms with metrics/errors, business impact, root cause hypothesis, immediate actions already taken, and what the engineer must do next.
-- Resolution Notes: 5–7 bullet points (past tense, detailed) covering: initial triage, root cause identified, remediation steps, any configuration changes, verification/testing performed, stakeholder communication, and preventive measures or follow-up tasks.
+HIGH complexity (unclear root cause, significant investigation, infrastructure or application-wide impact, risk of data loss/outage, requires coordination or change management):
+- Description: 5–7 sentences, ~150 words. Affected systems and users, observed symptoms with metrics/errors, business impact, root cause hypothesis, any immediate actions taken, and what the engineer must do next.
+- Resolution Notes: 5–7 bullet points. Initial triage, root cause identified, remediation steps, config/code changes made, testing/verification, stakeholder communication, preventive measures or follow-on tasks.
 - Effort: 2–8 h
 
-GENERAL RULES (all severities):
-- Plain, direct language. No marketing filler or generic boilerplate.
-- Always include user/email/server name if present in the summary.
-- Past tense in resolution notes (actions completed by engineer).
+GENERAL RULES:
+- Plain, direct language. No filler, no generic boilerplate.
+- Include user/email/server/application name if present in the summary.
+- Resolution notes always in past tense (actions the engineer completed).
+- Scale strictly to the assessed complexity — do not pad LOW issues or under-describe HIGH ones.
 
 SUMMARY: concise ticket title, max 80 chars, action-verb style.
 
-EFFORT HOURS: realistic estimate aligned with complexity above.
+EFFORT HOURS: realistic estimate matching the assessed complexity.
 
 If subsidiary or sr_type are not already determined above, pick from:
 SUBSIDIARIES: {_json.dumps(SUBSIDIARIES)}
@@ -335,9 +345,9 @@ Respond ONLY with valid JSON — no markdown fences, no explanation:
   "subsidiary_name": "<matching name>",
   "sr_type_id": "<numeric string ID>",
   "sr_type_name": "<matching name>",
-  "description": "<description scaled to issue complexity>",
+  "description": "<description scaled to assessed complexity>",
   "effort_hours": <number>,
-  "resolution_notes": ["<note 1>", "<note 2>", "...up to 7 based on complexity"]
+  "resolution_notes": ["<note 1>", "<note 2>", "...2–7 points based on complexity"]
 }}"""
 
     yield _json.dumps({"stage": "classifying", "data": {"message": "Analysing issue and selecting SR type…"}}) + "\n"
