@@ -312,17 +312,19 @@ STEP 2 — APPLY DEPTH RULES:
 LOW complexity (clear cause, single user/system, quick single-step fix, negligible business impact):
 - Description: 2–3 sentences, ~40 words. What is needed, for whom, specific action required.
 - Resolution Notes: 2–3 bullet points (past tense). Key action taken and confirmation of success.
-- Effort: 0.25–0.5 h
+- Effort: 0.25 h (default); use 0.5 h only if a second person or extra verification step is genuinely required.
 
 MEDIUM complexity (requires investigation or multiple steps, impacts a team or service, moderate risk, some coordination needed):
 - Description: 3–5 sentences, ~80 words. Affected system(s), observed symptom/metric, scope of impact, action required.
 - Resolution Notes: 4–5 bullet points. Investigation, root cause, fix applied, validation, any follow-up.
-- Effort: 1–3 h
+- Effort: 1 h (default); go to 1.5–2 h only when multi-system coordination or waiting time is clearly involved.
 
 HIGH complexity (unclear root cause, significant investigation, infrastructure or application-wide impact, risk of data loss/outage, requires coordination or change management):
 - Description: 5–7 sentences, ~150 words. Affected systems and users, observed symptoms with metrics/errors, business impact, root cause hypothesis, any immediate actions taken, and what the engineer must do next.
 - Resolution Notes: 5–7 bullet points. Initial triage, root cause identified, remediation steps, config/code changes made, testing/verification, stakeholder communication, preventive measures or follow-on tasks.
-- Effort: 2–8 h
+- Effort: 2 h (default); go to 3–4 h only for truly complex multi-system outages. Never exceed 4 h unless the summary explicitly states a prolonged incident.
+
+EFFORT HOURS RULE: Always bias toward the lower end. The ticket records hands-on work time, not elapsed or waiting time. When in doubt, pick the smaller number.
 
 GENERAL RULES:
 - Plain, direct language. No filler, no generic boilerplate.
@@ -331,8 +333,6 @@ GENERAL RULES:
 - Scale strictly to the assessed complexity — do not pad LOW issues or under-describe HIGH ones.
 
 SUMMARY: concise ticket title, max 80 chars, action-verb style.
-
-EFFORT HOURS: realistic estimate matching the assessed complexity.
 
 If subsidiary or sr_type are not already determined above, pick from:
 SUBSIDIARIES: {_json.dumps(SUBSIDIARIES)}
