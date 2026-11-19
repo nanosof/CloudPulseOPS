@@ -506,6 +506,13 @@ code,pre,.mono{font-family:var(--mono);font-size:.82rem}
 .spd-sub{font-size:.75rem;color:var(--text2);margin-top:3px}
 .spd-body{padding:14px 18px;overflow-y:auto;flex:1}
 .spd-body .ad-tiles{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+.spd-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.spd-chip{font-size:.75rem;padding:3px 8px;border-radius:12px;background:var(--surface3);color:var(--text2);white-space:nowrap}
+.spd-chip.crit{background:rgba(var(--crit-rgb,220,38,38),.15);color:var(--crit)}
+.spd-chip.warn{background:rgba(var(--warn-rgb,234,179,8),.15);color:var(--warn)}
+.spd-chip.ok{background:rgba(var(--ok-rgb,34,197,94),.15);color:var(--ok)}
+.spd-details{margin-top:14px;border-top:1px solid var(--border);padding-top:10px}
+.spd-details summary{font-size:.78rem;color:var(--text3);cursor:pointer;user-select:none;margin-bottom:8px}
 .sp-kv{display:grid;grid-template-columns:150px 1fr;gap:6px 12px;font-size:.8rem;margin-bottom:12px}
 .sp-kv dt{color:var(--text3)} .sp-kv dd{margin:0;word-break:break-word}
 @media(max-width:1100px){.sp-hero{grid-template-columns:1fr}}
@@ -1063,7 +1070,7 @@ code,pre,.mono{font-family:var(--mono);font-size:.82rem}
           <div class="card" style="margin-bottom:16px">
             <div class="card-title">Enter ticket summary — the description is drafted for you</div>
             <div class="form-group" style="margin-bottom:12px">
-              <textarea class="form-textarea" id="issue-description" placeholder="One-line summary of the issue or work request&#10;e.g. Server WS-PROD-01 disk C: is at 95% causing application errors" style="min-height:80px"></textarea>
+              <textarea class="form-textarea" id="issue-description" placeholder="Describe the issue or work request — paste tables, error messages, or any detail here&#10;e.g. Server WS-PROD-01 disk C: is at 95% causing application errors" style="min-height:160px;resize:vertical"></textarea>
             </div>
             <button class="btn btn-primary" onclick="draftTicket()" id="draft-btn">
               <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
@@ -1093,7 +1100,7 @@ code,pre,.mono{font-family:var(--mono);font-size:.82rem}
             </div>
             <div class="form-group" style="margin-bottom:16px">
               <label class="form-label">Description (edit if needed)</label>
-              <textarea class="form-textarea" id="t-description" style="min-height:180px"></textarea>
+              <textarea class="form-textarea" id="t-description" rows="6" style="min-height:120px;resize:vertical"></textarea>
             </div>
 
             <!-- Resolution Notes section — must confirm before Create button appears -->
@@ -1676,6 +1683,9 @@ code,pre,.mono{font-family:var(--mono);font-size:.82rem}
   </div>
 </div>
 
+<!-- Debug toast for device detail -->
+<div id="spd-toast" style="display:none;position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#1a1a2e;color:#e0e0ff;border:2px solid #6060ff;border-radius:8px;padding:10px 18px;z-index:999;font-size:.82rem;max-width:600px;text-align:center;box-shadow:0 4px 20px rgba(0,0,0,.5)"></div>
+
 <!-- Drill-down drawer -->
 <div id="sp-drawer-bg" onclick="spCloseDrawer()"></div>
 <aside id="sp-drawer" aria-hidden="true">
@@ -1729,7 +1739,7 @@ code,pre,.mono{font-family:var(--mono);font-size:.82rem}
         <div class="form-group"><label class="form-label">Subsidiary</label><select class="form-select" id="tm-f-subsidiary"></select></div>
         <div class="form-group"><label class="form-label">Effort (hours)</label><input class="form-input" id="tm-f-effort" type="number" step="0.5" min="0.5" max="40"></div>
       </div>
-      <div class="form-group"><label class="form-label">Description</label><textarea class="form-textarea" id="tm-f-description" rows="8"></textarea></div>
+      <div class="form-group"><label class="form-label">Description</label><textarea class="form-textarea" id="tm-f-description" rows="4" style="min-height:80px;max-height:160px;resize:vertical"></textarea></div>
     </div>
     <div class="modal-footer">
       <button class="btn btn-secondary btn-sm" onclick="closeModal('tm-jira-modal')">Cancel</button>
@@ -1865,7 +1875,7 @@ const PAGE_TITLES = {
 };
 const PAGE_LOADERS = {
   dashboard: loadDashboard, capacity: loadCapacity,
-  jira: loadTickets, reports: () => loadFleetTrend(),
+  jira: () => { ensureDropdownsLoaded(); loadTickets(); }, reports: () => loadFleetTrend(),
   admin: loadAdmin, 'ad-health': () => loadAdHealth(),
   'sec-posture': () => spLoad('sec-posture'), threats: () => spLoad('threats'), devices: () => spLoad('devices'), patching: () => spLoad('patching'),
   lockouts: () => lockoutLoad(),
@@ -2430,7 +2440,36 @@ function createTicketFromServer() {
 // ═══════════════════════════════════════════════════════════
 let srTypes = [];
 let subsidiaries = [];
+let _dropdownsLoaded = false;
 let ticketPeriod = 'mine'; // default: tickets assigned to current user
+
+async function ensureDropdownsLoaded() {
+  // Fetch only if not yet loaded; always repopulate selects (they may have been reset)
+  if (!_dropdownsLoaded || srTypes.length < 20 || subsidiaries.length < 4) {
+    try {
+      const [sr, sub] = await Promise.all([
+        api('GET', '/api/jira/sr-types').catch(() => []),
+        api('GET', '/api/jira/subsidiaries').catch(() => []),
+      ]);
+      srTypes      = Array.isArray(sr)  ? sr  : [];
+      subsidiaries = Array.isArray(sub) ? sub : [];
+      _dropdownsLoaded = true;
+    } catch(e) {}
+  }
+  // Always repopulate selects so options are present before value is assigned
+  for (const selId of ['t-srtype', 'tm-f-sr-type']) {
+    const el = document.getElementById(selId);
+    if (el) el.innerHTML = srTypes.length
+      ? srTypes.map(t => `<option value="${t.id}">${t.name}</option>`).join('')
+      : '<option value="">— None configured —</option>';
+  }
+  for (const selId of ['t-subsidiary', 'tm-f-subsidiary']) {
+    const el = document.getElementById(selId);
+    if (el) el.innerHTML = subsidiaries.length
+      ? '<option value="">— Select —</option>' + subsidiaries.map(s => `<option value="${s.id}">${s.name}</option>`).join('')
+      : '<option value="">— None configured —</option>';
+  }
+}
 let ticketsPieChart = null;
 let _rawTickets = [];   // never mutated after fetch
 
@@ -2496,13 +2535,10 @@ async function loadTickets() {
   if (_countdownTimer) { clearInterval(_countdownTimer); _countdownTimer = null; }
   document.getElementById('tickets-table').innerHTML = '<div class="loading"><div class="spinner"></div>Loading…</div>';
   try {
-    const [ticketResp, srTypesResp, subsResp] = await Promise.all([
+    const [ticketResp] = await Promise.all([
       api('GET', `/api/jira/tickets?filter=${ticketPeriod}&limit=200`),
-      api('GET', '/api/jira/sr-types').catch(()=>[]),
-      api('GET', '/api/jira/subsidiaries').catch(()=>[]),
+      ensureDropdownsLoaded(),
     ]);
-    srTypes      = srTypesResp || [];
-    subsidiaries = subsResp    || [];
     _rawTickets  = (ticketResp.tickets || ticketResp || []);
     allTickets   = _rawTickets;
 
@@ -2512,14 +2548,6 @@ async function loadTickets() {
       const noteEl = document.getElementById('jira-stats-note-text');
       if (noteEl) noteEl.innerHTML = `<span style="color:var(--warn)">⚠ Ticket API error: ${apiErr}</span>`;
     }
-
-    // Populate SR type dropdown
-    const srSel = document.getElementById('t-srtype');
-    if (srSel && srTypes.length) srSel.innerHTML = srTypes.map(t=>`<option value="${t.id}">${t.name}</option>`).join('');
-    // Populate subsidiary dropdown
-    const subSel = document.getElementById('t-subsidiary');
-    if (subSel && subsidiaries.length)
-      subSel.innerHTML = '<option value="">— Select —</option>' + subsidiaries.map(s=>`<option value="${s.id}">${s.name}</option>`).join('');
 
     renderTicketsPie(_rawTickets);
     filterTickets();
@@ -2654,17 +2682,25 @@ async function draftTicket() {
       }
     });
     if (draft) {
+      // Ensure dropdowns are populated before auto-selecting
+      await ensureDropdownsLoaded();
       document.getElementById('ticket-form-card').style.display = 'block';
       document.getElementById('t-summary').value     = draft.summary || summary;
       document.getElementById('t-description').value = draft.description || '';
       if (draft.effort_hours) document.getElementById('t-effort').value = draft.effort_hours;
       if (draft.sr_type_id) {
         const srSel = document.getElementById('t-srtype');
-        if (srSel) srSel.value = draft.sr_type_id;
+        if (srSel) {
+          srSel.value = String(draft.sr_type_id);
+          srSel.dispatchEvent(new Event('change', { bubbles: true }));
+        }
       }
       if (draft.subsidiary_id) {
         const subSel = document.getElementById('t-subsidiary');
-        if (subSel) subSel.value = draft.subsidiary_id;
+        if (subSel) {
+          subSel.value = String(draft.subsidiary_id);
+          subSel.dispatchEvent(new Event('change', { bubbles: true }));
+        }
       }
       // Populate resolution notes
       const notes = draft.resolution_notes || [];
@@ -2673,7 +2709,7 @@ async function draftTicket() {
       document.getElementById('submit-btn').style.display = 'none';
       document.getElementById('confirm-notes-btn').disabled = false;
       document.getElementById('confirm-notes-btn').textContent = '✓ Confirm Resolution Notes';
-      toast(`Draft ready — SR: ${draft.sr_type_name || ''} | Sub: ${draft.subsidiary_name || ''}`, 'success');
+      toast(`Draft ready — SR: ${draft.sr_type_name || '—'} | Sub: ${draft.subsidiary_name || '—'}`, 'success');
     }
   } catch(e) {
     toast('Draft error: ' + e.message, 'error');
@@ -5337,6 +5373,16 @@ async function spCollect() {
 }
 
 // ── drawer ──────────────────────────────────────────────────
+function spToast(msg, color) {
+  const t = document.getElementById('spd-toast');
+  if (!t) return;
+  t.style.display = 'block';
+  t.style.borderColor = color || '#6060ff';
+  t.textContent = msg;
+  clearTimeout(t._tid);
+  t._tid = setTimeout(() => { t.style.display = 'none'; }, 12000);
+}
+
 function spOpenDrawer(title, sub, html) {
   document.getElementById('spd-title').innerHTML = title;
   document.getElementById('spd-sub').innerHTML = sub || '';
@@ -5353,37 +5399,45 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') spCloseDrawe
 const spKV = pairs => `<dl class="sp-kv">${pairs.filter(p => p[1] != null && p[1] !== '').map(([k, v]) => `<dt>${adE(k)}</dt><dd>${v}</dd>`).join('')}</dl>`;
 
 async function spDevice(id) {
-  const dv = (await spSection('sec_devices')).devices || [];
-  const d = dv.find(x => x.id === id) || { name: id };
+  let d = { name: id };
+  try { const dv = (await spSection('sec_devices')).devices || []; d = dv.find(x => x.id === id) || d; } catch {}
   spOpenDrawer(`💻 ${adE(d.name)}`, `${adE(d.platform || '')} · ${adE(d.type || '')} · ${adE(d.project || '')}`,
-    `${adTiles([['Critical CVEs', adNum(d.critical), '', d.critical ? 'tm-crit' : ''], ['Exploitable', adNum(d.exploitable), '', d.exploitable ? 'tm-warn' : ''],
+    `<div class="ad-pills" id="spd-pills"></div>
+     <div id="spd-tbl"><div class="loading"><div class="spinner"></div>Querying Defender live…</div></div>
+     <hr style="border:none;border-top:1px solid var(--border);margin:14px 0">
+     ${adTiles([['Critical CVEs', adNum(d.critical), '', d.critical ? 'tm-crit' : ''], ['Exploitable', adNum(d.exploitable), '', d.exploitable ? 'tm-warn' : ''],
                 ['Missing updates', adNum(d.missing_updates), d.oldest_missing ? `oldest ${d.oldest_missing}` : '', d.months_behind >= 2 ? 'tm-warn' : ''],
                 ['Misconfigurations', adNum(d.cfg_failed), `${adNum(d.cfg_passed)} passed`]])}
      ${spKV([['Exposure', spSev(d.exposure)], ['Sensor', adE(d.sensor)], ['Onboarding', adE(d.onboarding)], ['Machine group', adE(d.machine_group)],
              ['Join type', adE(d.join)], ['OS build', adE(d.build)], ['Antivirus', `${adE(d.av_mode)}${d.av_sig_version ? ` · signatures ${adE(d.av_sig_version)}` : ''}${d.av_sig_age != null ? ` (${Math.round(d.av_sig_age)} d old)` : ''}`],
-             ['Last seen', adTimeF(d.last_seen)], ['Public IP', adE(d.public_ip)]])}
-     <div class="ad-pills" id="spd-pills"></div><div id="spd-tbl"><div class="loading"><div class="spinner"></div>Querying Defender live…</div></div>`);
+             ['Last seen', adTimeF(d.last_seen)], ['Public IP', adE(d.public_ip)]])}`);
   try {
     const x = await api('GET', `/api/security/device/${encodeURIComponent(id)}`);
     const safe = (d.name || 'device').replace(/[^a-z0-9]+/gi, '-');
+    const updates = x.updates || [], vulns = x.vulns || [], config = x.config || [], alerts = x.alerts || [];
+    const pillsEl = document.getElementById('spd-pills');
+    if (!pillsEl) return;
     adPills('spd-pills', 'drawer', [
-      { id: 'updates', label: 'Missing updates', n: x.updates.length }, { id: 'vulns', label: 'Vulnerabilities', n: x.vulns.length },
-      { id: 'config', label: 'Misconfigurations', n: x.config.length }, { id: 'alerts', label: 'Alerts (30 d)', n: x.alerts.length },
+      { id: 'updates', label: 'Missing updates', n: updates.length }, { id: 'vulns', label: 'Vulnerabilities', n: vulns.length },
+      { id: 'config', label: 'Misconfigurations', n: config.length }, { id: 'alerts', label: 'Alerts (30 d)', n: alerts.length },
     ], k => {
       const cfg = {
-        updates: { rows: x.updates, sort: 'critical', columns: [{ key: 'name', label: 'Update' }, { key: 'id', label: 'KB / ID', fmt: v => `<span class="mono">${adE(v)}</span>` },
+        updates: { rows: updates, sort: 'critical', columns: [{ key: 'name', label: 'Update' }, { key: 'id', label: 'KB / ID', fmt: v => `<span class="mono">${adE(v)}</span>` },
           { key: 'cves', label: 'CVEs fixed', num: true }, { key: 'critical', label: 'Critical', num: true }] },
-        vulns: { rows: x.vulns, columns: [{ key: 'CveId', label: 'CVE', fmt: v => `<span class="mono">${adE(v)}</span>` }, { key: 'Severity', label: 'Severity', fmt: spSev, sortVal: r => SP_SEV_ORDER[(r.Severity || '').toLowerCase()] },
+        vulns: { rows: vulns, columns: [{ key: 'CveId', label: 'CVE', fmt: v => `<span class="mono">${adE(v)}</span>` }, { key: 'Severity', label: 'Severity', fmt: spSev, sortVal: r => SP_SEV_ORDER[(r.Severity || '').toLowerCase()] },
           { key: 'CvssScore', label: 'CVSS', num: true }, { key: 'IsExploitAvailable', label: 'Exploit', fmt: v => v ? '<span class="badge-crit">YES</span>' : '' },
           { key: 'SoftwareName', label: 'Software', fmt: (v, r) => `${adE(v)} <span style="color:var(--text3)">${adE(r.SoftwareVersion || '')}</span>` }, { key: 'Fix', label: 'Fix' }] },
-        config: { rows: x.config, sort: 'ConfigurationImpact', columns: [{ key: 'ConfigurationName', label: 'Setting' }, { key: 'ConfigurationCategory', label: 'Category' },
+        config: { rows: config, sort: 'ConfigurationImpact', columns: [{ key: 'ConfigurationName', label: 'Setting' }, { key: 'ConfigurationCategory', label: 'Category' },
           { key: 'ConfigurationImpact', label: 'Impact', num: true }] },
-        alerts: { rows: x.alerts, columns: [{ key: 'Timestamp', label: 'Time', fmt: v => adTimeF(v) }, { key: 'Title', label: 'Alert' },
+        alerts: { rows: alerts, columns: [{ key: 'Timestamp', label: 'Time', fmt: v => adTimeF(v) }, { key: 'Title', label: 'Alert' },
           { key: 'Severity', label: 'Severity', fmt: spSev }, { key: 'ServiceSource', label: 'Source' }] },
       }[k];
-      adTable('spd-tbl', { ...cfg, csv: `${safe}-${k}`, pageSize: 25, maxHeight: 460 });
+      if (cfg) adTable('spd-tbl', { ...cfg, csv: `${safe}-${k}`, pageSize: 25, maxHeight: 420 });
     });
-  } catch (e) { document.getElementById('spd-tbl').innerHTML = `<div class="ad-banner crit">${adE(e.message)}</div>`; }
+  } catch (e) {
+    const tbl = document.getElementById('spd-tbl');
+    if (tbl) tbl.innerHTML = `<div class="ad-banner crit"><b>Error:</b> ${adE(e.message)}</div>`;
+  }
 }
 
 // ── filters (platform / project) for device-based views ─────
