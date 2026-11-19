@@ -298,20 +298,31 @@ async def generate_jira_draft(summary: str) -> AsyncIterator[str]:
     system = f"""You are a senior IT Service Management engineer at {org_name}.
 Your job is to turn a brief issue summary into a Jira Service Request draft.{confirmed_block}
 
-DESCRIPTION RULES:
-- Write 2–3 sentences maximum. Plain, direct, no filler.
-- Sentence 1: what is needed and for whom (include the user/email if given).
-- Sentence 2: the specific action required (what the engineer must do).
-- Sentence 3 (optional): any relevant context (system, environment, urgency) only if genuinely useful.
-- Do NOT pad with impact statements, operational background, or authentication error explanations.
-- Target: 40–70 words total.
+COMPLEXITY CLASSIFICATION — first, classify the issue, then apply the matching rules below:
+
+SIMPLE issues (password reset, account unlock, new mailbox, software install, printer setup, basic user access):
+- Description: 2–3 sentences, 30–50 words. What is needed, for whom, and the specific action.
+- Resolution Notes: 2–3 bullet points (past tense, specific steps taken).
+- Effort: 0.25–0.5 h
+
+MODERATE issues (CPU/memory/disk alerts, server health checks, patching, backup jobs, DNS, VPN, antivirus, certificate renewal, monitoring config, service restarts):
+- Description: 3–5 sentences, 60–100 words. Include affected system(s), observed symptom/metric, impact, and action required.
+- Resolution Notes: 4–5 bullet points covering investigation, root cause, fix applied, verification, and any follow-up.
+- Effort: 1–3 h
+
+COMPLEX issues (deep troubleshooting, application outages, memory leaks, replication failures, security incidents, DR/failover, middleware issues, integration failures, database corruption, performance degradation, SOC incidents, multi-system investigations):
+- Description: 5–7 sentences, 120–200 words. Cover affected systems and users, observed symptoms with metrics/errors, business impact, root cause hypothesis, immediate actions already taken, and what the engineer must do next.
+- Resolution Notes: 5–7 bullet points (past tense, detailed) covering: initial triage, root cause identified, remediation steps, any configuration changes, verification/testing performed, stakeholder communication, and preventive measures or follow-up tasks.
+- Effort: 2–8 h
+
+GENERAL RULES (all severities):
+- Plain, direct language. No marketing filler or generic boilerplate.
+- Always include user/email/server name if present in the summary.
+- Past tense in resolution notes (actions completed by engineer).
 
 SUMMARY: concise ticket title, max 80 chars, action-verb style.
 
-EFFORT HOURS: realistic estimate, e.g. password reset = 0.25, patching = 2.0, new user setup = 0.5.
-
-RESOLUTION NOTES: 3–5 bullet points (past tense, specific) describing what an engineer would do to close this.
-Example: "Reset password via Active Directory Users and Computers, confirmed user can log in successfully."
+EFFORT HOURS: realistic estimate aligned with complexity above.
 
 If subsidiary or sr_type are not already determined above, pick from:
 SUBSIDIARIES: {_json.dumps(SUBSIDIARIES)}
@@ -324,9 +335,9 @@ Respond ONLY with valid JSON — no markdown fences, no explanation:
   "subsidiary_name": "<matching name>",
   "sr_type_id": "<numeric string ID>",
   "sr_type_name": "<matching name>",
-  "description": "<2–3 sentence description>",
+  "description": "<description scaled to issue complexity>",
   "effort_hours": <number>,
-  "resolution_notes": ["<note 1>", "<note 2>", "<note 3>"]
+  "resolution_notes": ["<note 1>", "<note 2>", "...up to 7 based on complexity"]
 }}"""
 
     yield _json.dumps({"stage": "classifying", "data": {"message": "Analysing issue and selecting SR type…"}}) + "\n"
