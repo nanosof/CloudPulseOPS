@@ -269,7 +269,7 @@ def _detect_subsidiary(summary: str) -> tuple[str, str] | tuple[None, None]:
     return None, None
 
 
-async def generate_jira_draft(summary: str) -> AsyncIterator[str]:
+async def generate_jira_draft(summary: str, extra_sr_types: dict | None = None) -> AsyncIterator[str]:
     """
     Streaming pipeline. Yields NDJSON events:
       {"stage": "classifying"|"generating"|"draft_ready"|"error", "data": {...}}
@@ -282,6 +282,9 @@ async def generate_jira_draft(summary: str) -> AsyncIterator[str]:
 
     import app.config as _cfg
     org_name = await _cfg.get("org.name", "Your Organisation")
+
+    # Merge static SR_TYPES with any live-discovered types passed in from the router
+    all_sr_types = {**SR_TYPES, **(extra_sr_types or {})}
 
     # ── Python-side detection (guaranteed, overrides LLM) ─────────────────────
     detected_sub_id,  detected_sub_name  = _detect_subsidiary(summary)
@@ -336,7 +339,7 @@ SUMMARY: concise ticket title, max 80 chars, action-verb style.
 
 If subsidiary or sr_type are not already determined above, pick from:
 SUBSIDIARIES: {_json.dumps(SUBSIDIARIES)}
-SR TYPES: {_json.dumps(SR_TYPES)}
+SR TYPES: {_json.dumps(all_sr_types)}
 
 Respond ONLY with valid JSON — no markdown fences, no explanation:
 {{

@@ -4,9 +4,14 @@ Field IDs and workflow transitions match the service desk project configuration.
 """
 from __future__ import annotations
 import base64
+import time
 from typing import Optional
 import httpx
 import app.config as cfg
+
+# ── Field-option cache: {field_id: (options_list, expires_epoch)} ──────────────
+_field_cache: dict[str, tuple[list, float]] = {}
+_CACHE_TTL = 600  # 10 minutes
 
 # ── Hardcoded workflow constants ───────────────────────────────────────────────
 _PROJECT_ID       = "12702"
@@ -54,6 +59,82 @@ async def test_connection() -> dict:
             return {"ok": False, "error": f"HTTP {r.status_code}: {r.text[:200]}"}
         except Exception as e:
             return {"ok": False, "error": str(e)}
+
+
+async def get_field_options(field_id: str) -> list[dict]:
+    """
+    Return all available options for a custom field.
+
+    Strategy (first success wins, result cached 10 min):
+      1. createmeta with expand — gives complete list when Jira DC supports it.
+      2. Multi-pass issue scan — 3 × 500 issues sorted differently to maximise
+         coverage of less-frequently-used types (e.g. Audit, Compliance).
+    """
+    cached, exp = _field_cache.get(field_id, ([], 0.0))
+    if cached and time.time() < exp:
+        return cached
+
+    _, base, headers = await _get_client()
+    if not base:
+        return []
+
+    options: list[dict] = []
+    seen: set[str] = set()
+
+    def _collect(val: dict) -> None:
+        fid  = str(val.get("id", ""))
+        name = val.get("value") or val.get("name", "")
+        if fid and fid not in seen:
+            seen.add(fid)
+            options.append({"id": fid, "name": name})
+
+    # ── Pass 1: createmeta with expand (complete option list if supported) ───────
+    try:
+        async with httpx.AsyncClient(verify=False, timeout=20) as client:
+            r = await client.get(
+                f"{base}/rest/api/2/issue/createmeta",
+                headers=headers,
+                params={
+                    "projectKeys": "SDIMD",
+                    "issuetypeIds": "11301",
+                    "expand": "projects.issuetypes.fields",
+                },
+            )
+            if r.status_code == 200:
+                for proj in r.json().get("projects", []):
+                    for itype in proj.get("issuetypes", []):
+                        field = itype.get("fields", {}).get(field_id, {})
+                        for av in field.get("allowedValues", []):
+                            _collect(av)
+    except Exception:
+        pass
+
+    # ── Pass 2: broad issue scan when createmeta gave nothing ────────────────────
+    if not options:
+        jql_passes = [
+            "project = SDIMD ORDER BY created DESC",
+            "project = SDIMD ORDER BY updated DESC",
+            "project = SDIMD AND status in (Resolved, Closed, Done) ORDER BY updated DESC",
+        ]
+        try:
+            async with httpx.AsyncClient(verify=False, timeout=30) as client:
+                for jql in jql_passes:
+                    r = await client.post(
+                        f"{base}/rest/api/2/search",
+                        headers=headers,
+                        json={"jql": jql, "maxResults": 500, "fields": [field_id]},
+                    )
+                    if r.status_code == 200:
+                        for issue in r.json().get("issues", []):
+                            val = (issue.get("fields") or {}).get(field_id)
+                            if val and isinstance(val, dict):
+                                _collect(val)
+        except Exception:
+            pass
+
+    if options:
+        _field_cache[field_id] = (options, time.time() + _CACHE_TTL)
+    return options
 
 
 async def create_ticket(

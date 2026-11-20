@@ -75,8 +75,16 @@ async def stream_draft(body: DraftRequest, user: dict = Depends(get_current_user
     Streams NDJSON events for LLM ticket draft generation:
     classifying → generating → draft_ready (or error)
     """
+    # Fetch the full merged SR type list (static + live from Jira) so the LLM
+    # can choose from every available type, including rarely-used ones.
+    try:
+        live_types = await jira_service.get_field_options("customfield_32404")
+        extra = {item["id"]: item["name"] for item in live_types}
+    except Exception:
+        extra = {}
+
     async def event_generator():
-        async for chunk in llm_service.generate_jira_draft(body.summary):
+        async for chunk in llm_service.generate_jira_draft(body.summary, extra_sr_types=extra):
             yield chunk
 
     return StreamingResponse(event_generator(), media_type="application/x-ndjson")
@@ -329,9 +337,25 @@ async def resolve_ticket(body: ResolveRequest, user: dict = Depends(get_current_
 
 @router.get("/subsidiaries")
 async def get_subsidiaries(_: dict = Depends(get_current_user)):
-    return [{"id": k, "name": v} for k, v in llm_service.SUBSIDIARIES.items()]
+    """Return subsidiary options — static curated list merged with any new live values."""
+    static = {k: v for k, v in llm_service.SUBSIDIARIES.items()}
+    try:
+        live = await jira_service.get_field_options("customfield_36200")
+        for item in live:
+            static.setdefault(item["id"], item["name"])
+    except Exception:
+        pass
+    return sorted([{"id": k, "name": v} for k, v in static.items()], key=lambda x: x["name"])
 
 
 @router.get("/sr-types")
 async def get_sr_types(_: dict = Depends(get_current_user)):
-    return [{"id": k, "name": v} for k, v in llm_service.SR_TYPES.items()]
+    """Return SR type options — static curated list merged with any new live values."""
+    static = {k: v for k, v in llm_service.SR_TYPES.items()}
+    try:
+        live = await jira_service.get_field_options("customfield_32404")
+        for item in live:
+            static.setdefault(item["id"], item["name"])
+    except Exception:
+        pass
+    return sorted([{"id": k, "name": v} for k, v in static.items()], key=lambda x: x["name"])
