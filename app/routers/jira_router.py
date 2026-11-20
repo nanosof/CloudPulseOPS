@@ -75,16 +75,8 @@ async def stream_draft(body: DraftRequest, user: dict = Depends(get_current_user
     Streams NDJSON events for LLM ticket draft generation:
     classifying → generating → draft_ready (or error)
     """
-    # Fetch the full merged SR type list (static + live from Jira) so the LLM
-    # can choose from every available type, including rarely-used ones.
-    try:
-        live_types = await jira_service.get_field_options("customfield_32404")
-        extra = {item["id"]: item["name"] for item in live_types}
-    except Exception:
-        extra = {}
-
     async def event_generator():
-        async for chunk in llm_service.generate_jira_draft(body.summary, extra_sr_types=extra):
+        async for chunk in llm_service.generate_jira_draft(body.summary):
             yield chunk
 
     return StreamingResponse(event_generator(), media_type="application/x-ndjson")

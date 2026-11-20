@@ -137,6 +137,34 @@ async def get_field_options(field_id: str) -> list[dict]:
     return options
 
 
+async def refresh_sr_types() -> dict:
+    """
+    Nightly job: scan Jira for all SR type options and add any new ones
+    to llm_service.SR_TYPES so the LLM and dropdown always stay current.
+    Returns a dict of newly discovered {id: name} pairs.
+    """
+    import logging
+    log = logging.getLogger("cloudpulse.jira")
+    try:
+        from app.services import llm_service
+        live = await get_field_options("customfield_32404")
+        newly_added: dict[str, str] = {}
+        for item in live:
+            fid  = str(item.get("id", "")).strip()
+            name = (item.get("name") or "").strip()
+            if fid and name and fid not in llm_service.SR_TYPES:
+                llm_service.SR_TYPES[fid] = name
+                newly_added[fid] = name
+        if newly_added:
+            log.info("SR types refresh: added %d new type(s): %s", len(newly_added), newly_added)
+        else:
+            log.info("SR types refresh: no new types found")
+        return newly_added
+    except Exception as e:
+        logging.getLogger("cloudpulse.jira").warning("SR types nightly refresh failed: %s", e)
+        return {}
+
+
 async def create_ticket(
     summary: str,
     description: str,

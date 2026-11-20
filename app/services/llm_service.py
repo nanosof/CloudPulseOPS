@@ -148,50 +148,71 @@ SUBSIDIARIES: dict[str, str] = {
     "43509": "Zajel",
 }
 
+# Complete SR type list — verified from Jira on 2026-11-20.
+# Nightly job (02:30 AM) refreshes this dict with any new types added in Jira.
 SR_TYPES: dict[str, str] = {
+    # Application & Deployment
     "43720": "Application Deployment & Configuration - Lower environment",
+    "43732": "Software Installation",
+    # Audit & Compliance
+    "43717": "Audit Evidence Collection & Compliance Support",
+    # Backup & Restore
     "38125": "Back-up & Restore",
-    "43475": "Centralized Log Management",
-    "43725": "DNS Provisioning",
-    "43722": "DR / PROD Connectivity & Failover Support",
-    "38126": "Dashboards & Reporting",
+    # Database
     "43703": "Database Audit (PCI DSS / PWC / FAA)",
+    "43709": "Database Automation tasks",
     "43700": "Database BAU & Health check - Non-Prod",
     "43699": "Database BAU & Health check - Prod",
     "43710": "Database Backup and Restoration",
     "43698": "Database Patching - Non-Prod",
     "43697": "Database Patching - Prod",
-    "43731": "EDR & Antivirus Tuning & Support",
-    "43734": "Email Whitelisting & Moderation",
-    "43723": "Environment Provisioning & Maintenance",
-    "43707": "GDRFA project support: Data-Lake/Internal/Others",
     "43701": "Goldengate Administration",
-    "38124": "IT Helpdesk",
+    "43702": "Oracle Cloud Administration",
+    # DNS & Connectivity
+    "43725": "DNS Provisioning",
+    "43722": "DR / PROD Connectivity & Failover Support",
     "43721": "Integration Connectivity & Access",
+    # Email & Messaging
+    "43734": "Email Whitelisting & Moderation",
+    "43727": "New Mailbox / SMTP Configuration",
+    # Helpdesk & Access
+    "38124": "IT Helpdesk",
+    "43730": "Password Reset & Unblock Access",
+    "43714": "VDI / Remote Access Support",
+    "43715": "Windows / AD Access & Privileged Access (PAM)",
+    # Middleware
+    "43879": "Middleware - Application Onboarding",
     "43880": "Middleware - Automation",
     "43876": "Middleware - BAU Support - Prod",
-    "43875": "Middleware - Patching/upgrade/migration - Non-prod",
+    "43877": "Middleware - BAU Support - Non-Prod",
+    "43875": "Middleware - Patching/upgrade/migration - Non-Prod",
     "43874": "Middleware - Patching/upgrade/migration - Prod",
     "43881": "Middleware - Performance tuning",
-    "43879": "Middleware - Application Onboarding",
-    "43877": "Middleware - BAU Support - Non-Prod",
+    # Monitoring, Logging & Reporting
+    "43475": "Centralized Log Management",
+    "38126": "Dashboards & Reporting",
     "43474": "Monitoring & Observability",
-    "43727": "New Mailbox / SMTP Configuration",
+    # Operations & Maintenance
+    "43723": "Environment Provisioning & Maintenance",
+    "43707": "GDRFA project support: Data-Lake/Internal/Others",
     "43718": "On Call Production Alert & Response",
-    "43702": "Oracle Cloud Administration",
-    "43730": "Password Reset & Unblock Access",
     "43713": "Patching & Maintenance - Non-Prod",
     "43712": "Patching & Maintenance - Prod",
     "43724": "Performance Testing Support",
+    # Security
+    "43731": "EDR & Antivirus Tuning & Support",
     "43729": "SOC Notification & Response",
     "43716": "Security Vulnerability Remediation",
-    "43732": "Software Installation",
+    # Unix
     "44400": "Unix - BAU & Health Check",
+    "44715": "Unix - Storage Administration & Troubleshooting",
+    "44726": "Unix - Vendor Meeting & Engagements",
+    # User & Access Management
     "43705": "User Access Reviews",
-    "43714": "VDI / Remote Access Support",
+    # Vendor & Projects
     "43704": "Vendor Engagement / Meetings",
     "43728": "Vendor Discussion",
-    "43715": "Windows / AD Access & Privileged Access (PAM)",
+    # Windows Server
     "43711": "Windows Server Operations (BAU & Health Checks)",
 }
 
@@ -204,6 +225,9 @@ _SR_TYPE_RULES: list[tuple[list[str], str]] = [
     (["privileged access", r"\bpam\b", "domain.*account", "ad.*account",
       "active directory", r"\bad access\b", "group policy", r"\bldap\b",
       "domain password", "domain user", "windows.*access", "ad.*user"],         "43715"),
+    (["audit.*evidence", "evidence.*collect", "compliance.*support",
+      "audit.*compliance", r"\bpci\b", r"\bgdpr\b", r"\biso.*audit\b",
+      "compliance.*report", "audit.*report", "evidence.*audit"],                 "43717"),
     (["new.*mailbox", "mailbox.*setup", "smtp.*config", "email.*config",
       "mail.*setup", "create.*mailbox", "mailbox.*creat"],                       "43727"),
     (["email.*whitelist", "whitelist.*email", "email.*moderat",
@@ -227,7 +251,12 @@ _SR_TYPE_RULES: list[tuple[list[str], str]] = [
     (["server.*health", r"\bbau\b", "health.*check", "windows.*server.*ops",
       "server.*ops"],                                                              "43711"),
     (["user.*access.*review", "access.*review", "access.*audit"],                "43705"),
+    (["unix.*storage", "storage.*admin", "storage.*troubleshoot",
+      "disk.*unix", "lvm", "san.*unix", "nfs.*unix"],                            "44715"),
+    (["unix.*vendor", "vendor.*meeting.*unix", "unix.*vendor.*meet"],            "44726"),
     ([r"\bunix\b", r"\blinux\b", "unix.*health", "unix.*bau"],                   "44400"),
+    (["database.*automat", "db.*automat", "automat.*database",
+      "automat.*db"],                                                              "43709"),
     (["database.*backup", "db.*backup", "goldengate"],                            "43710"),
     (["oracle.*cloud", "oracle.*admin"],                                          "43702"),
     (["middleware.*bau", "middleware.*support", "middleware.*patch",

@@ -6,6 +6,24 @@ import logging
 from contextlib import asynccontextmanager
 from datetime import date
 
+# Corporate DNS has a private zone for ags.privatelink.msidentity.com (Azure Private
+# Link) that forwards to an unreachable Azure-internal resolver, causing glibc to hang
+# when following the graph.microsoft.com CNAME chain. Patch anyio's getaddrinfo (the
+# layer httpx/httpcore uses) to redirect to the working final CNAME target.
+import anyio._core._sockets as _anyio_socks
+_CNAME_REDIRECT = {
+    "graph.microsoft.com": "www.tm.prd.ags.trafficmanager.net",
+    "ags.privatelink.msidentity.com": "www.tm.prd.ags.trafficmanager.net",
+}
+_orig_anyio_gai = _anyio_socks.getaddrinfo
+
+async def _fixed_anyio_gai(host, port, **kwargs):
+    if isinstance(host, str):
+        host = _CNAME_REDIRECT.get(host.lower(), host)
+    return await _orig_anyio_gai(host, port, **kwargs)
+
+_anyio_socks.getaddrinfo = _fixed_anyio_gai
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -125,6 +143,18 @@ async def lifespan(app: FastAPI):
         _daily_aggregate_job,
         CronTrigger(hour=agg_hour, minute=0),
         id="daily_aggregate",
+        replace_existing=True,
+    )
+
+    # Nightly SR type refresh at 02:30 — picks up new Jira types added since deploy
+    async def _sr_type_refresh_job():
+        from app.services.jira_service import refresh_sr_types
+        await refresh_sr_types()
+
+    scheduler.add_job(
+        _sr_type_refresh_job,
+        CronTrigger(hour=2, minute=30),
+        id="sr_type_refresh",
         replace_existing=True,
     )
     # ── Teams Alerts: schema + DB-driven scheduler tick ─────────────────────
