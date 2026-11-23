@@ -13,6 +13,65 @@ from app.database import AsyncSessionLocal
 from app.services import llm_service, jira_service
 from app.scheduler import scheduler
 import app.config as cfg
+import logging
+
+log = logging.getLogger("cloudpulse")
+
+_JIRA_DONE_STATES = {"resolved", "closed", "done"}
+
+
+async def retry_overdue_resolves() -> dict:
+    """Retry auto-resolves whose scheduled time has passed but never completed
+    (e.g. Jira was down when the one-shot job fired, or the app restarted after
+    the fire time). Uses the stored, approved resolution_note. Checks Jira first so
+    a ticket already resolved there is just marked Resolved locally, not re-transitioned.
+    Guarded by a Postgres advisory lock: uvicorn runs 2 workers, each with its own scheduler."""
+    async with AsyncSessionLocal() as lock_db:
+        got = (await lock_db.execute(text("SELECT pg_try_advisory_lock(842017)"))).scalar()
+        if not got:
+            return {"skipped": "another worker is running the retry"}
+        try:
+            return await _retry_overdue_resolves_locked()
+        finally:
+            await lock_db.execute(text("SELECT pg_advisory_unlock(842017)"))
+            await lock_db.commit()
+
+
+async def _retry_overdue_resolves_locked() -> dict:
+    async with AsyncSessionLocal() as db:
+        rows = (await db.execute(text("""
+            SELECT ticket_key, resolution_note FROM infraguardian_jira_tickets
+            WHERE scheduled_resolve_at IS NOT NULL
+              AND scheduled_resolve_at < NOW() - INTERVAL '2 minutes'
+              AND status NOT IN ('Resolved', 'Closed')
+              AND resolution_note IS NOT NULL AND resolution_note <> ''
+        """))).fetchall()
+
+    resolved, failed = [], []
+    for key, note in rows:
+        cur = await jira_service.get_ticket(key)
+        if not cur.get("ok"):
+            failed.append(key)
+            log.warning(f"Auto-resolve retry {key}: Jira unreachable ({cur.get('error')}); will retry")
+            continue
+        if (cur.get("status") or "").lower() in _JIRA_DONE_STATES:
+            result = {"ok": True}
+            log.info(f"Auto-resolve retry {key}: already {cur.get('status')} in Jira; syncing local status")
+        else:
+            result = await jira_service.resolve_ticket(key, note)
+        if result.get("ok"):
+            async with AsyncSessionLocal() as db:
+                await db.execute(
+                    text("UPDATE infraguardian_jira_tickets SET status='Resolved', scheduled_resolve_at=NULL WHERE ticket_key=:k"),
+                    {"k": key},
+                )
+                await db.commit()
+            resolved.append(key)
+            log.info(f"Auto-resolve retry {key}: resolved")
+        else:
+            failed.append(key)
+            log.warning(f"Auto-resolve retry {key} failed, will retry: {result.get('error')}")
+    return {"resolved": resolved, "failed": failed}
 
 router = APIRouter(prefix="/api/jira", tags=["jira"])
 
@@ -143,6 +202,9 @@ async def schedule_resolve(body: ScheduleResolveRequest, user: dict = Depends(ge
                     {"k": ticket_key},
                 )
                 await db.commit()
+        else:
+            # Left in DB with scheduled_resolve_at in the past → picked up by retry_overdue_resolves()
+            log.warning(f"Auto-resolve {ticket_key} failed, will retry: {result.get('error')}")
 
     try:
         from apscheduler.triggers.date import DateTrigger

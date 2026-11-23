@@ -229,6 +229,24 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         log.warning(f"Scheduled reports setup non-fatal: {e}")
 
+    # ── Jira auto-resolve retry: catch overdue resolves that failed (Jira down) ──
+    try:
+        from datetime import datetime as _dt, timedelta as _td
+        from apscheduler.triggers.interval import IntervalTrigger
+        from app.routers.jira_router import retry_overdue_resolves
+        scheduler.add_job(
+            retry_overdue_resolves,
+            IntervalTrigger(minutes=5),
+            id="jira_resolve_retry",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+            next_run_time=_dt.now() + _td(seconds=30),
+        )
+        log.info("Jira auto-resolve retry: overdue check every 5 min")
+    except Exception as e:
+        log.warning(f"Jira auto-resolve retry setup non-fatal: {e}")
+
     scheduler.start()
     log.info(f"Scheduler started — hourly collect at :05, daily aggregation at {agg_hour:02d}:00")
 
