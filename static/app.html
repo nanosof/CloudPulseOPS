@@ -646,6 +646,12 @@ code,pre,.mono{font-family:var(--mono);font-size:.82rem}
       Scheduled Reports
     </div>
 
+    <div class="sb-section">Tools</div>
+    <div class="nav-item" data-page="laps">
+      <svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0110 0v4"/><circle cx="12" cy="16" r="1" fill="currentColor" stroke="none"/></svg>
+      DNRD LAPS
+    </div>
+
     <div class="sb-section">Configuration</div>
     <div class="nav-item" data-page="admin">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93a10 10 0 010 14.14M4.93 4.93a10 10 0 000 14.14"/></svg>
@@ -925,6 +931,93 @@ code,pre,.mono{font-family:var(--mono);font-size:.82rem}
           <div style="color:var(--text3);font-size:.88rem;padding:32px 0 0 8px">
             Select an account from the list or type a username and click Triage ▶
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════════════════ DNRD LAPS ══════════════════ -->
+    <div class="page" id="page-laps">
+      <div class="page-header">
+        <h2>DNRD LAPS</h2>
+        <span class="page-sub">Windows Local Administrator Password Service — AD lookup via AWX automation</span>
+      </div>
+
+      <!-- Inner tab bar -->
+      <div class="tab-bar" id="laps-tabs" style="margin-bottom:20px">
+        <div class="tab-btn active" onclick="lapsTab('lookup',this)">🔑 Password Lookup</div>
+        <div class="tab-btn" onclick="lapsTab('emaillog',this)">📧 Email Queue Log</div>
+      </div>
+
+      <!-- ── Lookup panel ── -->
+      <div id="laps-panel-lookup">
+        <div style="max-width:580px">
+          <div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:24px;margin-bottom:20px">
+            <div style="font-size:.85rem;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.06em;margin-bottom:14px">Fetch LAPS Password</div>
+            <div style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap">
+              <div style="flex:1;min-width:220px">
+                <label style="font-size:.78rem;color:var(--text3);display:block;margin-bottom:4px">Computer CN Name</label>
+                <input id="laps-hostname" class="tb-input" placeholder="e.g. VSNFSDRSQL1"
+                       style="width:100%;text-transform:uppercase"
+                       onkeydown="if(event.key==='Enter')lapsLookup()">
+              </div>
+              <div style="padding-top:22px">
+                <button class="btn btn-primary" id="laps-lookup-btn" onclick="lapsLookup()">
+                  ↻ Fetch LAPS
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Result card (hidden until fetched) -->
+          <div id="laps-result" style="display:none;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:24px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+              <div style="font-size:.85rem;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.06em">Result</div>
+              <button class="btn btn-secondary btn-sm" onclick="lapsCopyPwd()" id="laps-copy-btn">📋 Copy Password</button>
+            </div>
+            <table style="width:100%;border-collapse:collapse;font-size:.9rem" id="laps-result-table"></table>
+            <div style="margin-top:18px;padding-top:16px;border-top:1px solid var(--border)">
+              <div style="font-size:.8rem;font-weight:700;color:var(--text2);margin-bottom:10px">Email this password</div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <input id="laps-email-to" class="tb-input" placeholder="Recipient email address" style="flex:1;min-width:220px">
+                <button class="btn btn-primary btn-sm" onclick="lapsSendEmail()">📤 Send Email</button>
+              </div>
+            </div>
+          </div>
+          <div id="laps-lookup-error" style="display:none;color:var(--crit);background:rgba(220,38,38,.08);border:1px solid rgba(220,38,38,.25);border-radius:8px;padding:12px 16px;font-size:.88rem;margin-top:8px"></div>
+        </div>
+
+        <!-- Info box about email auto-responder -->
+        <div style="max-width:580px;margin-top:28px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px">
+          <div style="font-size:.85rem;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px">📧 Email Auto-Responder</div>
+          <p style="font-size:.85rem;color:var(--text2);margin:0 0 8px">The system monitors <strong>winaiops@emaratech.ae</strong> every 5 minutes for emails with subject <code style="background:var(--surface2);padding:1px 5px;border-radius:4px">LAPS &lt;hostname&gt;</code>.</p>
+          <p style="font-size:.85rem;color:var(--text2);margin:0 0 8px">When a matching email is received from an approved sender, it automatically:</p>
+          <ul style="font-size:.83rem;color:var(--text3);margin:0;padding-left:20px">
+            <li>Fetches the LAPS password via AWX automation</li>
+            <li>Replies to the original email with the credentials</li>
+            <li>CCs <strong>mohamed.aslam@emaratechg.ae</strong></li>
+            <li>Marks the original email as <em>Confidential</em></li>
+          </ul>
+          <div style="margin-top:12px;font-size:.78rem;color:var(--text3)">
+            Approved senders: mohamed.aslam@emaratechg.ae · muhammed.abid@emaratechsol.com · vineesh.edayillam@emaratechg.ae · ilyas.ahmed@emaratechsol.com · promod.viswanathan@emaratechg.ae
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Email log panel ── -->
+      <div id="laps-panel-emaillog" style="display:none">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+          <div style="font-size:.85rem;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.06em">Email Auto-Responder Log</div>
+          <button class="btn btn-secondary btn-sm" onclick="lapsLoadLog()">↻ Refresh</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>Received</th><th>Hostname</th><th>Sender</th><th>Status</th><th>Replied</th><th>Note</th>
+            </tr></thead>
+            <tbody id="laps-log-body">
+              <tr><td colspan="6" style="text-align:center;color:var(--text3);padding:20px">Loading…</td></tr>
+            </tbody>
+          </table>
         </div>
       </div>
     </div>
@@ -1871,7 +1964,8 @@ const PAGE_TITLES = {
   assistant: 'Assistant',
   reports: 'Reports', admin: 'Admin Settings',
   prediction: 'Capacity Forecasting', schedules: '📅 Scheduled Reports',
-  teams: '💬 Teams Alerts', lockouts: '🔐 Lockout Agent'
+  teams: '💬 Teams Alerts', lockouts: '🔐 Lockout Agent',
+  laps: '🔑 DNRD LAPS'
 };
 const PAGE_LOADERS = {
   dashboard: loadDashboard, capacity: loadCapacity,
@@ -1881,7 +1975,8 @@ const PAGE_LOADERS = {
   lockouts: () => lockoutLoad(),
   assistant: () => aiLoad(),
   prediction: loadPrediction, schedules: loadSchedules,
-  teams: loadTeamsAlerts
+  teams: loadTeamsAlerts,
+  laps: () => {}
 };
 
 function navigate(page) {
@@ -6340,6 +6435,121 @@ function loTbl(cols, rows) {
     return `<tr>${cells}</tr>`;
   }).join('');
   return `<table class="sp-tbl"><thead><tr>${hdr}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
+// ═══════════════════════════════════════════════════════════
+// DNRD LAPS
+// ═══════════════════════════════════════════════════════════
+let _lapsLastResult = null;
+
+function lapsTab(name, el) {
+  document.querySelectorAll('#laps-tabs .tab-btn').forEach(b => b.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('laps-panel-lookup').style.display   = name === 'lookup'   ? '' : 'none';
+  document.getElementById('laps-panel-emaillog').style.display = name === 'emaillog' ? '' : 'none';
+  if (name === 'emaillog') lapsLoadLog();
+}
+
+async function lapsLookup() {
+  const hn = document.getElementById('laps-hostname').value.trim().toUpperCase();
+  if (!hn) { toast('Enter a computer name', 'warn'); return; }
+
+  const btn = document.getElementById('laps-lookup-btn');
+  const res = document.getElementById('laps-result');
+  const err = document.getElementById('laps-lookup-error');
+  res.style.display = 'none';
+  err.style.display = 'none';
+  btn.disabled = true;
+  btn.textContent = '⏳ Fetching…';
+
+  try {
+    const d = await api('POST', '/api/laps/lookup', { hostname: hn });
+    _lapsLastResult = d;
+    if (!d.found) {
+      err.style.display = '';
+      err.textContent = `❌ ${d.error || 'LAPS not found for ' + hn}`;
+    } else {
+      let expiryDisplay = d.expiry || 'Not set';
+      if (d.expiry) {
+        try {
+          expiryDisplay = new Date(d.expiry).toLocaleString('en-AE', { timeZone: 'Asia/Dubai',
+            day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' }) + ' GST';
+        } catch(e) {}
+      }
+      document.getElementById('laps-result-table').innerHTML = `
+        <tr style="background:var(--surface2)">
+          <td style="padding:10px 14px;font-weight:600;color:var(--text2);width:140px">Computer</td>
+          <td style="padding:10px 14px;font-weight:700">${adE(d.hostname || hn)}</td>
+        </tr>
+        <tr>
+          <td style="padding:10px 14px;font-weight:600;color:var(--text2)">Password</td>
+          <td style="padding:10px 14px;font-family:monospace;font-size:1.1rem;font-weight:700;color:var(--crit);letter-spacing:.05em">${adE(d.password || '')}</td>
+        </tr>
+        <tr style="background:var(--surface2)">
+          <td style="padding:10px 14px;font-weight:600;color:var(--text2)">Expiry</td>
+          <td style="padding:10px 14px">${adE(expiryDisplay)}</td>
+        </tr>
+        ${d.job_id ? `<tr><td style="padding:6px 14px;font-size:.75rem;color:var(--text3)">AWX Job</td><td style="padding:6px 14px;font-size:.75rem;color:var(--text3)">#${d.job_id}</td></tr>` : ''}
+      `;
+      res.style.display = '';
+    }
+  } catch(e) {
+    err.style.display = '';
+    err.textContent = '❌ ' + (e.message || 'Lookup failed');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '↻ Fetch LAPS';
+  }
+}
+
+function lapsCopyPwd() {
+  if (!_lapsLastResult?.password) return;
+  navigator.clipboard.writeText(_lapsLastResult.password)
+    .then(() => toast('Password copied to clipboard', 'ok'))
+    .catch(() => toast('Copy failed', 'error'));
+}
+
+async function lapsSendEmail() {
+  if (!_lapsLastResult?.found) { toast('No LAPS result to send', 'warn'); return; }
+  const to = document.getElementById('laps-email-to').value.trim();
+  if (!to) { toast('Enter recipient email', 'warn'); return; }
+  try {
+    await api('POST', '/api/laps/send-email', {
+      hostname: _lapsLastResult.hostname,
+      password: _lapsLastResult.password,
+      expiry:   _lapsLastResult.expiry || '',
+      to,
+    });
+    toast('Email sent to ' + to, 'ok');
+  } catch(e) {
+    toast('Email failed: ' + (e.message || e), 'error');
+  }
+}
+
+async function lapsLoadLog() {
+  const tbody = document.getElementById('laps-log-body');
+  tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text3);padding:20px"><div class="spinner" style="display:inline-block"></div> Loading…</td></tr>';
+  try {
+    const rows = await api('GET', '/api/laps/email-log');
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text3);padding:20px">No log entries yet</td></tr>';
+      return;
+    }
+    const statusBadge = s => {
+      const map = { replied:'ok', skipped:'warn', error:'crit', pending:'info' };
+      return `<span class="badge" style="background:var(--${map[s]||'info'});color:#fff;font-size:.7rem;padding:2px 7px;border-radius:99px">${s}</span>`;
+    };
+    tbody.innerHTML = rows.map(r => `<tr>
+      <td style="font-size:.78rem;white-space:nowrap">${r.received_at ? new Date(r.received_at).toLocaleString('en-AE',{timeZone:'Asia/Dubai',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) : '—'}</td>
+      <td style="font-weight:700">${adE(r.hostname)}</td>
+      <td style="font-size:.8rem;color:var(--text2)">${adE(r.sender)}</td>
+      <td>${statusBadge(r.status)}</td>
+      <td style="font-size:.78rem;white-space:nowrap">${r.replied_at ? new Date(r.replied_at).toLocaleString('en-AE',{timeZone:'Asia/Dubai',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) : '—'}</td>
+      <td style="font-size:.78rem;color:var(--text3);max-width:200px;overflow:hidden;text-overflow:ellipsis">${adE(r.error||'')}</td>
+    </tr>`).join('');
+  } catch(e) {
+    tbody.innerHTML = `<tr><td colspan="6" style="color:var(--crit);padding:12px">${adE(e.message||'Load failed')}</td></tr>`;
+  }
 }
 </script>
 </body>

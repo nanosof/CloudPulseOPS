@@ -1,0 +1,44 @@
+---
+# Ansible playbook: fetch LAPS password for a Windows computer from AD.
+# Variables expected (passed as extra_vars from AWX):
+#   hostname:  CN name of the computer object (e.g. VSNFSDRSQL1)
+#
+# The playbook writes results as a JSON artifact so the AWX job stdout
+# can be parsed by laps_service.py.
+- name: LAPS password lookup
+  hosts: all
+  gather_facts: false
+
+  tasks:
+    - name: Fetch LAPS attributes via PowerShell
+      ansible.windows.win_powershell:
+        script: |
+          $ErrorActionPreference = 'Stop'
+          try {
+            $comp = Get-ADComputer -Identity "{{ hostname }}" `
+                     -Properties "ms-Mcs-AdmPwd","ms-Mcs-AdmPwdExpirationTime"
+            $exp = $null
+            if ($comp."ms-Mcs-AdmPwdExpirationTime") {
+              $exp = [datetime]::FromFileTime($comp."ms-Mcs-AdmPwdExpirationTime").ToString("o")
+            }
+            $result = @{
+              hostname    = $comp.Name
+              password    = $comp."ms-Mcs-AdmPwd"
+              expiry      = $exp
+              found       = $true
+            }
+          } catch {
+            $result = @{
+              hostname = "{{ hostname }}"
+              password = $null
+              expiry   = $null
+              found    = $false
+              error    = $_.Exception.Message
+            }
+          }
+          Write-Output "LAPS_RESULT_JSON:$($result | ConvertTo-Json -Compress)"
+      register: laps_output
+
+    - name: Echo result for log parsing
+      ansible.builtin.debug:
+        msg: "{{ laps_output.output | join('') }}"

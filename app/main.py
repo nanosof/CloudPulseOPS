@@ -35,6 +35,7 @@ from app.database import AsyncSessionLocal, engine
 from app.routers import auth_router, capacity_router, settings_router, jira_router, alerts_router
 from app.routers import agent, reports_router, users_router, prediction_router, scheduled_reports_router
 from app.routers import teams_router, ad_router, inventory_router, security_router, assistant_router
+from app.routers import laps_router
 from app.scheduler import scheduler
 import app.config as cfg
 
@@ -247,6 +248,26 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         log.warning(f"Jira auto-resolve retry setup non-fatal: {e}")
 
+    # ── LAPS: schema + email poll every 5 min ───────────────────────────────
+    try:
+        from apscheduler.triggers.interval import IntervalTrigger
+        from app.services import laps_service as _laps
+        try:
+            await _laps.ensure_schema()
+        except Exception as e:
+            log.warning(f"LAPS schema check non-fatal: {e}")
+        scheduler.add_job(
+            _laps.scheduled_tick,
+            IntervalTrigger(minutes=5),
+            id="laps_email_poll",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+        )
+        log.info("LAPS: email poll every 5 min")
+    except Exception as e:
+        log.warning(f"LAPS setup non-fatal: {e}")
+
     scheduler.start()
     log.info(f"Scheduler started — hourly collect at :05, daily aggregation at {agg_hour:02d}:00")
 
@@ -373,6 +394,7 @@ app.include_router(security_router.router)
 app.include_router(assistant_router.router)
 app.include_router(inventory_router.router)
 app.include_router(inventory_router.forecast_router)
+app.include_router(laps_router.router)
 
 # Static files (login.html, app.html, assets)
 import os
