@@ -1316,6 +1316,7 @@ code,pre,.mono{font-family:var(--mono);font-size:.82rem}
         <div class="tab-btn" onclick="adminTab('teams-cfg',this)">💬 Teams</div>
         <div class="tab-btn" onclick="adminTab('ad-cfg',this)">🛡️ AD / Entra</div>
         <div class="tab-btn" onclick="adminTab('inventory',this);loadInventory()">🗂️ Server Inventory</div>
+        <div class="tab-btn" onclick="adminTab('laps-cfg',this)">🔑 LAPS</div>
       </div>
 
       <!-- Users tab -->
@@ -1454,6 +1455,20 @@ code,pre,.mono{font-family:var(--mono);font-size:.82rem}
           Teams polling uses the Azure/Entra app credentials (tenant, client ID, client secret) with the
           <code style="background:rgba(0,0,0,.3);padding:2px 6px;border-radius:4px">Chat.Read.All</code> application permission.
           Alert analysis uses the LLM settings; tickets use the Jira settings. All Teams settings are read from the database and apply within 15 seconds — no restart needed.
+        </div>
+      </div>
+
+      <!-- DNRD LAPS config -->
+      <div class="tab-panel" id="admin-laps-cfg">
+        <div id="settings-laps"></div>
+        <div style="display:flex;gap:10px;margin-top:8px">
+          <button class="btn btn-primary btn-sm" onclick="saveSettings('laps')">Save LAPS Settings</button>
+          <span id="test-laps-result"></span>
+        </div>
+        <div style="margin-top:16px;padding:12px 14px;background:rgba(6,182,212,.08);border:1px solid rgba(6,182,212,.2);border-radius:8px;font-size:.78rem;color:var(--info)">
+          <strong>AWX Authentication:</strong> Username + password authenticates to the AWX job template via HTTP Basic Auth.<br>
+          <strong>Email auto-responder:</strong> Uses the Azure/Entra app credentials (Entra tab) with <code style="background:rgba(0,0,0,.3);padding:2px 6px;border-radius:4px">Mail.Read</code> + <code style="background:rgba(0,0,0,.3);padding:2px 6px;border-radius:4px">Mail.Send</code> application permissions.<br>
+          <strong>Approved senders</strong> are hard-coded: mohamed.aslam@emaratechg.ae · muhammed.abid@emaratechsol.com · vineesh.edayillam@emaratechg.ae · ilyas.ahmed@emaratechsol.com · promod.viswanathan@emaratechg.ae
         </div>
       </div>
     </div>
@@ -3157,6 +3172,9 @@ async function loadAllSettings() {
        'ad.signin_lookback_hours','ad.audit_lookback_days','ad.home_country','ad.dc_servers','ad.licence_warn_pct']);
     renderSettingsSection('teams', 'settings-teams',
       ['teams.enabled','teams.chat_id','teams.poll_interval','teams.resolve_interval_min','teams.resolve_threshold','teams.stale_clear_hours']);
+    renderSettingsSection('laps', 'settings-laps',
+      ['laps.awx_url','laps.awx_username','laps.awx_password','laps.job_template',
+       'laps.mailbox','laps.mailbox_password','laps.enabled']);
   } catch(e) {
     toast('Settings load error: ' + e.message, 'error');
   }

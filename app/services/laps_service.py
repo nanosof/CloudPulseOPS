@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import httpx
+import msal
 from sqlalchemy import text
 
 import app.config as cfg
@@ -60,10 +61,12 @@ _SCHEMA = [
     """
     INSERT INTO infraguardian_settings (key, value, category, description, is_secret) VALUES
     ('laps.awx_url',      'https://winautomgr.emaratech.ae', 'laps', 'AWX / Ansible Tower base URL', FALSE),
-    ('laps.awx_token',    '',  'laps', 'AWX personal access token (Bearer)', TRUE),
+    ('laps.awx_username', '',    'laps', 'AWX username for job template authentication', FALSE),
+    ('laps.awx_password', '',    'laps', 'AWX password', TRUE),
     ('laps.job_template', '128', 'laps', 'AWX job template ID for LAPS lookup', FALSE),
-    ('laps.mailbox',      'winaiops@emaratech.ae', 'laps', 'O365 mailbox to poll for LAPS requests', FALSE),
-    ('laps.enabled',      'true', 'laps', 'Enable LAPS email auto-responder (true/false)', FALSE)
+    ('laps.mailbox',          'winaiops@emaratech.ae', 'laps', 'O365 mailbox to poll for LAPS requests', FALSE),
+    ('laps.mailbox_password', '', 'laps', 'Password for the LAPS mailbox account (ROPC delegated mail access)', TRUE),
+    ('laps.enabled',          'true', 'laps', 'Enable LAPS email auto-responder (true/false)', FALSE)
     ON CONFLICT (key) DO NOTHING
     """,
 ]
@@ -84,21 +87,25 @@ async def ensure_schema() -> None:
 # AWX helpers
 # ─────────────────────────────────────────────────────────────────────────────
 
+async def _awx_auth() -> tuple[str, str, str]:
+    """Return (base_url, username, password) from config."""
+    base  = (await cfg.get("laps.awx_url", "https://winautomgr.emaratech.ae")).rstrip("/")
+    user  = await cfg.get("laps.awx_username", "")
+    pwd   = await cfg.get("laps.awx_password", "")
+    if not user or not pwd:
+        raise RuntimeError("laps.awx_username / laps.awx_password not configured in Admin Settings → LAPS")
+    return base, user, pwd
+
+
 async def _awx_launch(hostname: str) -> int:
     """Launch AWX job template and return job_id."""
-    base  = (await cfg.get("laps.awx_url", "https://winautomgr.emaratech.ae")).rstrip("/")
-    token = await cfg.get("laps.awx_token", "")
-    jt    = await cfg.get("laps.job_template", "128")
-
-    if not token:
-        raise RuntimeError("laps.awx_token not configured")
-
+    base, user, pwd = await _awx_auth()
+    jt   = await cfg.get("laps.job_template", "128")
     url  = f"{base}/api/v2/job_templates/{jt}/launch/"
-    hdrs = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
     body = {"extra_vars": {"hostname": hostname}}
 
-    async with httpx.AsyncClient(verify=False, timeout=30) as client:
-        resp = await client.post(url, headers=hdrs, json=body)
+    async with httpx.AsyncClient(verify=False, timeout=30, auth=(user, pwd)) as client:
+        resp = await client.post(url, headers={"Content-Type": "application/json"}, json=body)
         if resp.status_code not in (200, 201, 202):
             raise RuntimeError(f"AWX launch failed {resp.status_code}: {resp.text[:200]}")
         return resp.json()["job"]
@@ -106,15 +113,13 @@ async def _awx_launch(hostname: str) -> int:
 
 async def _awx_wait(job_id: int, timeout: int = 120) -> dict:
     """Poll AWX job until terminal state; return final job dict."""
-    base  = (await cfg.get("laps.awx_url", "")).rstrip("/")
-    token = await cfg.get("laps.awx_token", "")
-    hdrs  = {"Authorization": f"Bearer {token}"}
-    url   = f"{base}/api/v2/jobs/{job_id}/"
+    base, user, pwd = await _awx_auth()
+    url = f"{base}/api/v2/jobs/{job_id}/"
 
     deadline = asyncio.get_event_loop().time() + timeout
-    async with httpx.AsyncClient(verify=False, timeout=20) as client:
+    async with httpx.AsyncClient(verify=False, timeout=20, auth=(user, pwd)) as client:
         while asyncio.get_event_loop().time() < deadline:
-            resp = await client.get(url, headers=hdrs)
+            resp = await client.get(url)
             resp.raise_for_status()
             data   = resp.json()
             status = data.get("status", "")
@@ -126,12 +131,10 @@ async def _awx_wait(job_id: int, timeout: int = 120) -> dict:
 
 async def _awx_stdout(job_id: int) -> str:
     """Fetch plain-text stdout of a completed AWX job."""
-    base  = (await cfg.get("laps.awx_url", "")).rstrip("/")
-    token = await cfg.get("laps.awx_token", "")
-    hdrs  = {"Authorization": f"Bearer {token}"}
-    url   = f"{base}/api/v2/jobs/{job_id}/stdout/?format=txt"
-    async with httpx.AsyncClient(verify=False, timeout=30) as client:
-        resp = await client.get(url, headers=hdrs)
+    base, user, pwd = await _awx_auth()
+    url = f"{base}/api/v2/jobs/{job_id}/stdout/?format=txt"
+    async with httpx.AsyncClient(verify=False, timeout=30, auth=(user, pwd)) as client:
+        resp = await client.get(url)
         resp.raise_for_status()
         return resp.text
 
@@ -175,36 +178,65 @@ async def fetch_laps(hostname: str) -> dict:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Graph mail helpers (app-only token from teams_service)
+# Graph mail helpers — ROPC delegated token for mailbox access
 # ─────────────────────────────────────────────────────────────────────────────
 
-async def _graph_headers() -> dict:
-    token = await teams_service._get_token()
+async def _get_mail_token() -> str:
+    """Acquire delegated mail token via ROPC (username + password)."""
+    tenant_id = await cfg.get("entra.tenant_id", "")
+    client_id = await cfg.get("entra.client_id", "")
+    mailbox   = await cfg.get("laps.mailbox", LAPS_MAILBOX)
+    password  = await cfg.get("laps.mailbox_password", "")
+
+    if not password:
+        raise RuntimeError("laps.mailbox_password not configured in Admin Settings → LAPS")
+
+    authority = f"https://login.microsoftonline.com/{tenant_id}"
+    app_obj   = msal.PublicClientApplication(client_id, authority=authority)
+    result    = app_obj.acquire_token_by_username_password(
+        username=mailbox,
+        password=password,
+        scopes=["https://graph.microsoft.com/Mail.Read",
+                "https://graph.microsoft.com/Mail.Send",
+                "https://graph.microsoft.com/Mail.ReadWrite"],
+    )
+    if "access_token" not in result:
+        raise RuntimeError(f"Mail token error: {result.get('error_description', result)}")
+    return result["access_token"]
+
+
+async def _mail_headers() -> dict:
+    token = await _get_mail_token()
     return {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
 
 
 async def _poll_laps_emails(mailbox: str) -> list[dict]:
-    """Return unread emails in the mailbox whose subject starts with 'LAPS '."""
-    hdrs   = await _graph_headers()
+    """Return emails in the mailbox whose subject contains 'LAPS ' (last 7 days)."""
+    hdrs   = await _mail_headers()
     cutoff = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    # Use $search to avoid Exchange OData filter limitations on subject
     params = {
-        "$filter": (
-            f"receivedDateTime ge {cutoff} "
-            f"and startsWith(subject,'{SUBJECT_PREFIX}')"
-        ),
-        "$orderby": "$select",
+        "$search":  f'"subject:{SUBJECT_PREFIX.strip()}"',
         "$top":     "50",
         "$select":  "id,subject,from,receivedDateTime,internetMessageId",
     }
-    url = f"{GRAPH}/users/{mailbox}/messages"
+    url  = f"{GRAPH}/users/{mailbox}/messages"
+    hdrs["ConsistencyLevel"] = "eventual"
     async with httpx.AsyncClient(verify=False, timeout=60) as client:
         resp = await client.get(url, headers=hdrs, params=params)
-        if resp.status_code == 400:
-            # $orderby may be unsupported with $filter on some tenants — retry without
-            params.pop("$orderby", None)
-            resp = await client.get(url, headers=hdrs, params=params)
         resp.raise_for_status()
-        return resp.json().get("value", [])
+        msgs = resp.json().get("value", [])
+    # Filter in Python: subject must start with LAPS, received within cutoff
+    result = []
+    for m in msgs:
+        subj = (m.get("subject") or "").strip()
+        if not subj.upper().startswith(SUBJECT_PREFIX.upper()):
+            continue
+        recv = m.get("receivedDateTime", "")
+        if recv and recv < cutoff:
+            continue
+        result.append(m)
+    return result
 
 
 async def _already_replied(message_id: str) -> bool:
@@ -234,7 +266,7 @@ async def _log_email(message_id: str, hostname: str, sender: str,
 
 async def _reply_email(mailbox: str, message_id: str, hostname: str, laps: dict) -> None:
     """Reply-All to the message with LAPS details, CC the ops contact, mark sensitive."""
-    hdrs = await _graph_headers()
+    hdrs = await _mail_headers()
 
     if laps.get("found") and laps.get("password"):
         expiry_str = laps.get("expiry", "")
