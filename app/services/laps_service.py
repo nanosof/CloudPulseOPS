@@ -154,15 +154,42 @@ async def _awx_stdout(job_id: int) -> str:
 
 def _parse_laps_stdout(stdout: str) -> dict:
     """
-    Extract LAPS_RESULT_JSON: {...} line from AWX stdout and parse it.
-    Returns dict with keys: hostname, password, expiry (ISO str or None), found, error.
+    Extract LAPS_RESULT_JSON from AWX stdout.
+
+    AWX debug module JSON-encodes its msg field, so the raw stdout looks like:
+      ok: [host] => {
+          "msg": "LAPS_RESULT_JSON:{\"found\":true,\"password\":\"abc\",…}"
+      }
+    Strategy 1: find each '=> {' block and use raw_decode to parse it properly —
+      this gives us the unescaped msg string regardless of special chars in password.
+    Strategy 2 (fallback): line-by-line for direct Write-Output (not via debug).
     """
+    # Strategy 1 — AWX debug block: "=> { ... }"
+    idx = 0
+    while True:
+        pos = stdout.find("=> {", idx)
+        if pos == -1:
+            break
+        try:
+            obj, _ = json.JSONDecoder().raw_decode(stdout, pos + 3)  # pos+3 points at '{'
+            msg = obj.get("msg", "")
+            if "LAPS_RESULT_JSON:" in msg:
+                return json.loads(msg.split("LAPS_RESULT_JSON:", 1)[1])
+        except (json.JSONDecodeError, AttributeError):
+            pass
+        idx = pos + 1
+
+    # Strategy 2 — direct Write-Output line (no debug wrapper)
     for line in stdout.splitlines():
-        if "LAPS_RESULT_JSON:" in line:
-            raw = line.split("LAPS_RESULT_JSON:", 1)[1].strip()
-            # Strip ANSI escape codes that AWX may inject
-            raw = re.sub(r"\x1b\[[0-9;]*m", "", raw)
+        if "LAPS_RESULT_JSON:" not in line:
+            continue
+        raw = line.split("LAPS_RESULT_JSON:", 1)[1].strip()
+        raw = re.sub(r"\x1b\[[0-9;]*m", "", raw).strip()
+        try:
             return json.loads(raw)
+        except json.JSONDecodeError:
+            pass
+
     return {"found": False, "error": "LAPS_RESULT_JSON marker not found in job output"}
 
 
