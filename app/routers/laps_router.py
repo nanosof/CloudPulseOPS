@@ -6,7 +6,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app.auth import get_current_user
+from app.auth import get_current_user, require_admin
 from app.database import AsyncSessionLocal
 from app.services import laps_service
 from app.services import mail_service
@@ -72,6 +72,16 @@ async def send_laps_email(req: EmailRequest, _=Depends(get_current_user)):
     if not result.get("ok"):
         raise HTTPException(500, result.get("error", "Mail send failed"))
     return {"ok": True}
+
+
+@router.get("/debug-stdout/{job_id}")
+async def debug_stdout(job_id: int, _=Depends(require_admin)):
+    """Return raw AWX stdout for a job — admin only, for parser diagnostics."""
+    try:
+        raw = await laps_service._awx_stdout(job_id)
+        return {"job_id": job_id, "length": len(raw), "stdout": raw}
+    except Exception as e:
+        raise HTTPException(500, str(e))
 
 
 @router.get("/email-log")
