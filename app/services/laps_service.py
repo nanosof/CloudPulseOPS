@@ -143,58 +143,51 @@ async def _awx_wait(job_id: int, timeout: int = 120) -> dict:
 
 
 async def _awx_stdout(job_id: int) -> str:
-    """Fetch plain-text stdout of a completed AWX job (ANSI codes stripped)."""
+    """Fetch plain-text stdout (kept for the debug endpoint only)."""
     base, user, pwd = await _awx_auth()
     url = f"{base}/api/v2/jobs/{job_id}/stdout/?format=txt"
     async with httpx.AsyncClient(verify=False, timeout=30, auth=(user, pwd)) as client:
         resp = await client.get(url)
         resp.raise_for_status()
-        text = resp.text
-    # Strip all ANSI escape sequences — AWX txt format may still embed them
-    return re.sub(r"\x1b\[[0-9;]*[mGKHF]", "", text)
+    return re.sub(r"\x1b\[[0-9;]*[mGKHF]", "", resp.text)
 
 
-def _parse_laps_stdout(stdout: str) -> dict:
+async def _awx_job_events(job_id: int) -> Optional[dict]:
     """
-    Extract LAPS_RESULT_JSON from AWX stdout.
+    Parse LAPS result from AWX job events API.
 
-    AWX debug module JSON-encodes its msg field, so the raw stdout looks like:
-      ok: [host] => {
-          "msg": "LAPS_RESULT_JSON:{\"found\":true,\"password\":\"abc\",…}"
-      }
-    Strategy 1: find each '=> {' block and use raw_decode to parse it properly —
-      this gives us the unescaped msg string regardless of special chars in password.
-    Strategy 2 (fallback): line-by-line for direct Write-Output (not via debug).
+    The /job_events/ endpoint returns properly decoded Python dicts — no extra
+    JSON encoding layers. The debug task event carries event_data.res.msg as a
+    plain string, so json.loads on the LAPS_RESULT_JSON: tail works directly.
+    Root cause of the stdout approach failing: AWX debug module double-encodes
+    the msg string in format=txt output, producing literal backslash chars that
+    break standard JSON parsing.
     """
-    # Strategy 1 — AWX debug block: ok: [host] => { "msg": "LAPS_RESULT_JSON:..." }
-    idx = 0
-    while True:
-        pos = stdout.find("=> {", idx)
-        if pos == -1:
-            break
-        try:
-            obj, _ = json.JSONDecoder().raw_decode(stdout, pos + 3)  # pos+3 → '{'
-            msg = obj.get("msg", "")
-            if "LAPS_RESULT_JSON:" in msg:
-                return json.loads(msg.split("LAPS_RESULT_JSON:", 1)[1])
-        except (json.JSONDecodeError, AttributeError) as e:
-            log.debug("LAPS stdout block parse attempt failed at pos %d: %s", pos, e)
-        idx = pos + 1
+    base, user, pwd = await _awx_auth()
+    url = f"{base}/api/v2/jobs/{job_id}/job_events/"
+    async with httpx.AsyncClient(verify=False, timeout=30, auth=(user, pwd)) as client:
+        resp = await client.get(url, params={"page_size": "200"})
+        resp.raise_for_status()
+        events = resp.json().get("results", [])
 
-    # Strategy 2 — simple line match (direct Write-Output, no debug wrapper)
-    for line in stdout.splitlines():
-        if "LAPS_RESULT_JSON:" not in line:
-            continue
-        raw = line.split("LAPS_RESULT_JSON:", 1)[1].strip()
-        raw = re.sub(r"\x1b\[[0-9;]*[mGKHF]", "", raw).strip()
-        try:
-            return json.loads(raw)
-        except json.JSONDecodeError:
-            pass
-
-    # Log the tail of stdout to help diagnose future issues
-    log.warning("LAPS: could not parse stdout. Last 500 chars: %r", stdout[-500:])
-    return {"found": False, "error": "LAPS_RESULT_JSON marker not found in job output"}
+    for event in events:
+        res = event.get("event_data", {}).get("res", {})
+        msg = res.get("msg", "")
+        if isinstance(msg, str) and "LAPS_RESULT_JSON:" in msg:
+            raw = msg.split("LAPS_RESULT_JSON:", 1)[1].strip()
+            try:
+                return json.loads(raw)
+            except json.JSONDecodeError as e:
+                log.warning("LAPS: event msg JSON parse failed: %s — raw: %r", e, raw[:300])
+        if isinstance(msg, list):
+            for item in msg:
+                if isinstance(item, str) and "LAPS_RESULT_JSON:" in item:
+                    raw = item.split("LAPS_RESULT_JSON:", 1)[1].strip()
+                    try:
+                        return json.loads(raw)
+                    except json.JSONDecodeError:
+                        pass
+    return None
 
 
 async def fetch_laps(hostname: str) -> dict:
@@ -202,7 +195,7 @@ async def fetch_laps(hostname: str) -> dict:
     Full LAPS lookup via AWX:
       1. Launch job template
       2. Wait for completion
-      3. Parse stdout
+      3. Extract result from job events API (avoids stdout double-encoding)
     Returns: {hostname, password, expiry, found, job_id, error?}
     """
     hostname = hostname.strip().upper()
@@ -215,8 +208,12 @@ async def fetch_laps(hostname: str) -> dict:
         return {"found": False, "hostname": hostname, "job_id": job_id,
                 "error": f"AWX job status: {final.get('status')}"}
 
-    stdout = await _awx_stdout(job_id)
-    result = _parse_laps_stdout(stdout)
+    result = await _awx_job_events(job_id)
+    if result is None:
+        stdout = await _awx_stdout(job_id)
+        log.warning("LAPS: job_events returned nothing. Stdout tail: %r", stdout[-500:])
+        return {"found": False, "hostname": hostname, "job_id": job_id,
+                "error": "LAPS_RESULT_JSON not found in job events"}
     result["job_id"] = job_id
     return result
 
