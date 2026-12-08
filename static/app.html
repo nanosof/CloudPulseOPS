@@ -3174,7 +3174,7 @@ async function loadAllSettings() {
       ['teams.enabled','teams.chat_id','teams.poll_interval','teams.resolve_interval_min','teams.resolve_threshold','teams.stale_clear_hours']);
     renderSettingsSection('laps', 'settings-laps',
       ['laps.awx_url','laps.awx_username','laps.awx_password','laps.job_template',
-       'laps.mailbox','laps.mailbox_password','laps.enabled']);
+       'laps.ad_server','laps.mailbox','laps.mailbox_password','laps.enabled']);
   } catch(e) {
     toast('Settings load error: ' + e.message, 'error');
   }

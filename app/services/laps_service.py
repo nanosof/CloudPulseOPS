@@ -64,6 +64,7 @@ _SCHEMA = [
     ('laps.awx_username', '',    'laps', 'AWX username for job template authentication', FALSE),
     ('laps.awx_password', '',    'laps', 'AWX password', TRUE),
     ('laps.job_template', '128', 'laps', 'AWX job template ID for LAPS lookup', FALSE),
+    ('laps.ad_server',    '',    'laps', 'AD domain controller FQDN or IP (required — host running playbook is not a DC)', FALSE),
     ('laps.mailbox',          'winaiops@emaratech.ae', 'laps', 'O365 mailbox to poll for LAPS requests', FALSE),
     ('laps.mailbox_password', '', 'laps', 'Password for the LAPS mailbox account (ROPC delegated mail access)', TRUE),
     ('laps.enabled',          'true', 'laps', 'Enable LAPS email auto-responder (true/false)', FALSE)
@@ -100,9 +101,13 @@ async def _awx_auth() -> tuple[str, str, str]:
 async def _awx_launch(hostname: str) -> int:
     """Launch AWX job template and return job_id."""
     base, user, pwd = await _awx_auth()
-    jt   = await cfg.get("laps.job_template", "128")
-    url  = f"{base}/api/v2/job_templates/{jt}/launch/"
-    body = {"extra_vars": {"hostname": hostname}}
+    jt        = await cfg.get("laps.job_template", "128")
+    ad_server = await cfg.get("laps.ad_server", "")
+    url       = f"{base}/api/v2/job_templates/{jt}/launch/"
+    extra     = {"hostname": hostname}
+    if ad_server:
+        extra["ad_server"] = ad_server
+    body = {"extra_vars": extra}
 
     async with httpx.AsyncClient(verify=False, timeout=30, auth=(user, pwd)) as client:
         resp = await client.post(url, headers={"Content-Type": "application/json"}, json=body)
