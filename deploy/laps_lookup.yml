@@ -1,33 +1,39 @@
 ---
 # Ansible playbook: fetch LAPS password for a Windows computer from AD.
-# Variables expected (passed as extra_vars from AWX):
-#   hostname:   CN name of the computer object (e.g. VSNFSDRSQL1)
-#   ad_server:  FQDN or IP of the domain controller to query
-#               (required when the host running the playbook is not a DC)
 #
-# The playbook writes results as a JSON artifact so the AWX job stdout
-# can be parsed by laps_service.py.
+# Variables expected (passed as extra_vars from AWX):
+#   hostname:    CN name of the computer object (e.g. VSNFSDRSQL1)
+#   ad_server:   FQDN or IP of the domain controller to query
+#   ad_username: Domain account with LAPS read permission (e.g. DNRD\svc-laps)
+#   ad_password: Password for the domain account above
+#
+# The WinRM session runs under a local/service account that cannot reach the DC
+# (Kerberos double-hop). Passing explicit -Credential bypasses that entirely.
 - name: LAPS password lookup
   hosts: all
   gather_facts: false
 
   tasks:
-    - name: Fetch LAPS attributes via PowerShell
+    - name: Fetch LAPS attributes via PowerShell with explicit AD credentials
       ansible.windows.win_powershell:
         script: |
           $ErrorActionPreference = 'Stop'
           try {
+            $secPwd = ConvertTo-SecureString "{{ ad_password }}" -AsPlainText -Force
+            $cred   = New-Object System.Management.Automation.PSCredential("{{ ad_username }}", $secPwd)
+
             $params = @{
               Identity   = "{{ hostname }}"
               Properties = "ms-Mcs-AdmPwd","ms-Mcs-AdmPwdExpirationTime"
+              Credential = $cred
             }
-            # Only add -Server when an ad_server was provided
             $adServer = "{{ ad_server | default('') }}"
             if ($adServer -ne '') {
               $params['Server'] = $adServer
             }
+
             $comp = Get-ADComputer @params
-            $exp = $null
+            $exp  = $null
             if ($comp."ms-Mcs-AdmPwdExpirationTime") {
               $exp = [datetime]::FromFileTime($comp."ms-Mcs-AdmPwdExpirationTime").ToString("o")
             }

@@ -64,7 +64,9 @@ _SCHEMA = [
     ('laps.awx_username', '',    'laps', 'AWX username for job template authentication', FALSE),
     ('laps.awx_password', '',    'laps', 'AWX password', TRUE),
     ('laps.job_template', '128', 'laps', 'AWX job template ID for LAPS lookup', FALSE),
-    ('laps.ad_server',    '',    'laps', 'AD domain controller FQDN or IP (required — host running playbook is not a DC)', FALSE),
+    ('laps.ad_server',    '',    'laps', 'AD domain controller FQDN or IP to pass -Server to Get-ADComputer', FALSE),
+    ('laps.ad_username',  '',    'laps', 'Domain account with LAPS read permission (e.g. DNRD\\svc-laps or user@dnrd.gov.ae)', FALSE),
+    ('laps.ad_password',  '',    'laps', 'Password for the AD/LAPS domain account', TRUE),
     ('laps.mailbox',          'winaiops@emaratech.ae', 'laps', 'O365 mailbox to poll for LAPS requests', FALSE),
     ('laps.mailbox_password', '', 'laps', 'Password for the LAPS mailbox account (ROPC delegated mail access)', TRUE),
     ('laps.enabled',          'true', 'laps', 'Enable LAPS email auto-responder (true/false)', FALSE)
@@ -101,10 +103,16 @@ async def _awx_auth() -> tuple[str, str, str]:
 async def _awx_launch(hostname: str) -> int:
     """Launch AWX job template and return job_id."""
     base, user, pwd = await _awx_auth()
-    jt        = await cfg.get("laps.job_template", "128")
-    ad_server = await cfg.get("laps.ad_server", "")
-    url       = f"{base}/api/v2/job_templates/{jt}/launch/"
-    extra     = {"hostname": hostname}
+    jt          = await cfg.get("laps.job_template", "128")
+    ad_server   = await cfg.get("laps.ad_server", "")
+    ad_username = await cfg.get("laps.ad_username", "")
+    ad_password = await cfg.get("laps.ad_password", "")
+    url         = f"{base}/api/v2/job_templates/{jt}/launch/"
+
+    if not ad_username or not ad_password:
+        raise RuntimeError("laps.ad_username / laps.ad_password not configured in Admin Settings → LAPS")
+
+    extra = {"hostname": hostname, "ad_username": ad_username, "ad_password": ad_password}
     if ad_server:
         extra["ad_server"] = ad_server
     body = {"extra_vars": extra}
