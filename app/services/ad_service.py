@@ -405,12 +405,12 @@ async def c_mfa(ctx: dict) -> dict:
         for r in members:
             if state(r) in ("enabled", "enforced"):
                 req["required"][r["id"]].append(f"Per-user MFA {state(r)}")
-    # Business rule: "System preferred MFA" feature status Enabled counts as MFA enabled for the user
-    for r in members:
-        if r.get("isSystemPreferredAuthenticationMethodEnabled"):
-            req["required"][r["id"]].append("System-preferred MFA enabled")
-    requirement_known = req["available"] or per_user or any(
-        r.get("isSystemPreferredAuthenticationMethodEnabled") is not None for r in members)
+    # NOTE: isSystemPreferredAuthenticationMethodEnabled is a tenant-level feature toggle, NOT a
+    # per-user MFA requirement. A new user with zero registered methods will have this flag = True
+    # simply because the tenant has the feature on — they are still completely unprotected.
+    # We do NOT add it to req["required"]; only CA policies, security defaults, and per-user MFA
+    # state (Enabled/Enforced) constitute a real MFA requirement.
+    requirement_known = req["available"] or per_user
     reasons = lambda r: req["required"].get(r["id"], [])
 
     def category(r: dict) -> str:
@@ -435,9 +435,9 @@ async def c_mfa(ctx: dict) -> dict:
         return [slim(r) for r in sorted(rows, key=lambda r: (not r.get("isAdmin"), r.get("userDisplayName") or ""))][:3000]
 
     # "Without MFA" views leave out users whose MFA is enabled but not yet enrolled — they are listed
-    # under pending_registration instead (system-preferred / per-user / policy).
+    # under pending_registration instead (per-user Enabled/Enforced or CA policy).
     def mfa_enabled(r: dict) -> bool:
-        return bool(reasons(r)) or bool(r.get("isSystemPreferredAuthenticationMethodEnabled"))
+        return bool(reasons(r))
 
     n = len(members) or 1
     registered_pct = round(100 * (len(members) - len(not_registered)) / n, 1)

@@ -4814,7 +4814,7 @@ const AD_RENDER = {
       ? `<div class="ad-banner info">Coverage uses <b>per-user MFA state</b> (Disabled / Enabled / Enforced) — the same values as the Entra per-user MFA page. Registration views show whether users have actually set up a method.</div>`
       : `<div class="ad-banner info"><b>Per-user MFA state</b> (Disabled / Enabled / Enforced) is read with the Microsoft Graph <b>Application</b> permission
          <span class="mono">Policy.Read.All</span>, which this app registration does not have yet. <span class="mono">UserAuthenticationMethod.Read.All</span> is granted and already
-         supplies registered methods and the system-preferred MFA status used for the categories above. Once <span class="mono">Policy.Read.All</span> is consented,
+         supplies registered methods only. Once <span class="mono">Policy.Read.All</span> is consented,
          per-user state and Conditional Access coverage appear automatically on the next collection.</div>`)
       + (s.excluded_no_mailbox ? `<div class="ad-banner info">${adNum(s.excluded_no_mailbox)} enabled accounts without a mailbox are excluded from coverage — typically on-prem service accounts. Admins are always included. The <b>Synced users</b> view includes them.</div>` : '')
       + `<div class="ad-grid2"><div class="chart-box" style="margin:0"><div class="card-title">Registered methods (users)</div><div class="ad-chart"><canvas id="ad-m-methods"></canvas></div></div>
