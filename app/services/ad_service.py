@@ -410,7 +410,12 @@ async def c_mfa(ctx: dict) -> dict:
     # simply because the tenant has the feature on — they are still completely unprotected.
     # We do NOT add it to req["required"]; only CA policies, security defaults, and per-user MFA
     # state (Enabled/Enforced) constitute a real MFA requirement.
-    requirement_known = req["available"] or per_user
+    #
+    # requirement_known: True when we have enough data to call unregistered users "unprotected".
+    # We always receive isMfaRegistered from UserAuthenticationMethod.Read.All, so if Graph
+    # returned any users at all we can definitively say unregistered = unprotected.
+    # req["available"] / per_user add CA-policy and per-user-state detail on top of that.
+    requirement_known = bool(members) or req["available"] or per_user
     reasons = lambda r: req["required"].get(r["id"], [])
 
     def category(r: dict) -> str:
